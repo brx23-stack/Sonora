@@ -339,8 +339,8 @@ class PlayerConnection(private val context: Context) {
                     .setTitle(title)
                     .setArtist(artist)
                     .setAlbumTitle(album)
-                    // Android 10+: SonoraBitmapLoader fetches the thumbnail straight from the song.
-                    .setArtworkUri(if (Build.VERSION.SDK_INT >= 29) uri else artworkUri)
+                    // SonoraBitmapLoader reads the cover from the song itself (see ArtworkSource).
+                    .setArtworkUri(uri)
                     .build()
             )
             .build()

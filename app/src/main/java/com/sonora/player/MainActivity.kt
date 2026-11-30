@@ -8,6 +8,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableIntStateOf
+import com.sonora.player.playback.PlaybackSettings
 import com.sonora.player.playback.PlayerConnection
 import com.sonora.player.ui.MusicPlayerApp
 import com.sonora.player.ui.MusicPlayerTheme
@@ -23,6 +24,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Light, dark or system theme is chosen in the app; the theme also sets the system bar style.
         ThemeSettings.init(this)
+        PlaybackSettings.init(this)
         enableEdgeToEdge()
 
         connection = PlayerConnection(this)

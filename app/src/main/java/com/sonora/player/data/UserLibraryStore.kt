@@ -59,7 +59,10 @@ class UserLibraryStore(context: Context) {
     fun createPlaylist(name: String): Map<String, List<Long>> {
         val playlists = loadPlaylists().toMutableMap()
         val clean = name.trim()
-        if (clean.isNotEmpty() && !playlists.containsKey(clean)) playlists[clean] = emptyList()
+        if (clean.isNotEmpty() && !playlists.containsKey(clean)) {
+            playlists[clean] = emptyList()
+            recordCreated(clean)
+        }
         savePlaylists(playlists)
         return playlists
     }
@@ -68,13 +71,17 @@ class UserLibraryStore(context: Context) {
         val playlists = loadPlaylists().toMutableMap()
         playlists.remove(name)
         savePlaylists(playlists)
+        forgetPlaylist(name)
         return playlists
     }
 
     fun addToPlaylist(name: String, songId: Long): Map<String, List<Long>> {
         val playlists = loadPlaylists().toMutableMap()
         val current = playlists[name] ?: return playlists
-        if (songId !in current) playlists[name] = current + songId
+        if (songId !in current) {
+            playlists[name] = current + songId
+            recordAdded(name, songId)
+        }
         savePlaylists(playlists)
         return playlists
     }
@@ -85,6 +92,124 @@ class UserLibraryStore(context: Context) {
         playlists[name] = current.filter { it != songId }
         savePlaylists(playlists)
         return playlists
+    }
+
+    // ---- Playlist sorting ----
+    //
+    // Playlists are saved as ordered lists, so the saved order is the "custom order" (this is what
+    // every existing playlist already has). Sort modes and add times are kept separately, so older
+    // data keeps working: songs added before this existed simply have no time, and count as older
+    // than anything added later.
+
+    /** Sort mode of the songs inside each playlist. Playlists not listed use [SortMode.CUSTOM]. */
+    fun loadPlaylistSorts(): Map<String, SortMode> {
+        val obj = readObject(KEY_PLAYLIST_SORT)
+        val result = HashMap<String, SortMode>()
+        val names = obj.keys()
+        while (names.hasNext()) {
+            val name = names.next()
+            result[name] = SortMode.fromName(obj.optString(name))
+        }
+        return result
+    }
+
+    fun setPlaylistSort(name: String, mode: SortMode): Map<String, SortMode> {
+        val obj = readObject(KEY_PLAYLIST_SORT)
+        obj.put(name, mode.name)
+        prefs.edit().putString(KEY_PLAYLIST_SORT, obj.toString()).apply()
+        return loadPlaylistSorts()
+    }
+
+    /** Sort mode of the list of playlists itself. */
+    fun loadPlaylistsSort(): SortMode = SortMode.fromName(prefs.getString(KEY_PLAYLISTS_SORT, null))
+
+    fun setPlaylistsSort(mode: SortMode) {
+        prefs.edit().putString(KEY_PLAYLISTS_SORT, mode.name).apply()
+    }
+
+    /** Playlist name -> song id -> the time (ms) the song was added to it. */
+    fun loadAddedTimes(): Map<String, Map<Long, Long>> {
+        val obj = readObject(KEY_PLAYLIST_ADDED)
+        val result = HashMap<String, Map<Long, Long>>()
+        val names = obj.keys()
+        while (names.hasNext()) {
+            val name = names.next()
+            val inner = obj.optJSONObject(name) ?: continue
+            val times = HashMap<Long, Long>()
+            val ids = inner.keys()
+            while (ids.hasNext()) {
+                val id = ids.next()
+                val songId = id.toLongOrNull() ?: continue
+                times[songId] = inner.optLong(id)
+            }
+            result[name] = times
+        }
+        return result
+    }
+
+    /** Playlist name -> the time (ms) it was created. Playlists made before this existed are missing. */
+    fun loadCreatedTimes(): Map<String, Long> {
+        val obj = readObject(KEY_PLAYLIST_CREATED)
+        val result = HashMap<String, Long>()
+        val names = obj.keys()
+        while (names.hasNext()) {
+            val name = names.next()
+            result[name] = obj.optLong(name)
+        }
+        return result
+    }
+
+    /** Saves a new custom order for the songs of one playlist (same songs, different order). */
+    fun reorderPlaylist(name: String, orderedIds: List<Long>): Map<String, List<Long>> {
+        val playlists = loadPlaylists().toMutableMap()
+        val current = playlists[name] ?: return playlists
+        if (current.size == orderedIds.size && current.toSet() == orderedIds.toSet()) {
+            playlists[name] = orderedIds
+            savePlaylists(playlists)
+        }
+        return playlists
+    }
+
+    /** Saves a new custom order for the list of playlists. */
+    fun reorderPlaylists(orderedNames: List<String>): Map<String, List<Long>> {
+        val current = loadPlaylists()
+        val result = LinkedHashMap<String, List<Long>>()
+        orderedNames.forEach { name -> current[name]?.let { result[name] = it } }
+        current.forEach { (name, ids) -> if (name !in result) result[name] = ids }
+        savePlaylists(result)
+        return result
+    }
+
+    private fun recordAdded(name: String, songId: Long) {
+        val all = readObject(KEY_PLAYLIST_ADDED)
+        val inner = all.optJSONObject(name) ?: JSONObject().also { all.put(name, it) }
+        inner.put(songId.toString(), System.currentTimeMillis())
+        prefs.edit().putString(KEY_PLAYLIST_ADDED, all.toString()).apply()
+    }
+
+    private fun recordCreated(name: String) {
+        val all = readObject(KEY_PLAYLIST_CREATED)
+        all.put(name, System.currentTimeMillis())
+        prefs.edit().putString(KEY_PLAYLIST_CREATED, all.toString()).apply()
+    }
+
+    private fun forgetPlaylist(name: String) {
+        for (key in listOf(KEY_PLAYLIST_SORT, KEY_PLAYLIST_ADDED, KEY_PLAYLIST_CREATED)) {
+            val obj = readObject(key)
+            if (obj.has(name)) {
+                obj.remove(name)
+                prefs.edit().putString(key, obj.toString()).apply()
+            }
+        }
+    }
+
+    private fun readObject(key: String): JSONObject {
+        val raw = prefs.getString(key, null) ?: return JSONObject()
+        return try {
+            JSONObject(raw)
+        } catch (e: JSONException) {
+            JSONObject()
+        }
     }
 
     // ---- Imported files (picked from storage, not part of the MediaStore library) ----
@@ -190,6 +315,10 @@ class UserLibraryStore(context: Context) {
         const val KEY_HISTORY = "history"
         const val KEY_PLAYLISTS = "playlists"
         const val KEY_IMPORTED = "imported_songs"
+        const val KEY_PLAYLIST_SORT = "playlist_sort"
+        const val KEY_PLAYLISTS_SORT = "playlists_sort"
+        const val KEY_PLAYLIST_ADDED = "playlist_added"
+        const val KEY_PLAYLIST_CREATED = "playlist_created"
         const val MAX_HISTORY = 50
     }
 }

@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -64,6 +65,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -126,10 +128,12 @@ import androidx.media3.common.Player
 import com.sonora.player.convert.ConversionJob
 import com.sonora.player.convert.ConversionManager
 import com.sonora.player.convert.ConversionStatus
+import com.sonora.player.data.SortMode
 import com.sonora.player.data.UserLibraryStore
 import com.sonora.player.library.FileImporter
 import com.sonora.player.library.LocalMusicRepository
 import com.sonora.player.model.Song
+import com.sonora.player.playback.ArtworkSource
 import com.sonora.player.playback.MusicPlaybackService
 import com.sonora.player.playback.PlayerConnection
 import kotlinx.coroutines.Dispatchers
@@ -189,12 +193,18 @@ fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0)
     var openPlaylist by rememberSaveable { mutableStateOf<String?>(null) }
     var favourites by remember { mutableStateOf(store.loadFavourites()) }
     var playlists by remember { mutableStateOf(store.loadPlaylists()) }
+    // How each playlist's songs, and the list of playlists, are ordered (default: saved order).
+    var playlistSorts by remember { mutableStateOf(store.loadPlaylistSorts()) }
+    var playlistsSort by remember { mutableStateOf(store.loadPlaylistsSort()) }
+    val addedTimes = remember(playlists) { store.loadAddedTimes() }
+    val createdTimes = remember(playlists) { store.loadCreatedTimes() }
     var history by remember { mutableStateOf(store.loadHistory()) }
     var playlistPickerFor by remember { mutableStateOf<Song?>(null) }
     var newPlaylistRequest by remember { mutableStateOf<NewPlaylistRequest?>(null) }
     var playlistToDelete by remember { mutableStateOf<String?>(null) }
     var bitrate by rememberSaveable { mutableIntStateOf(192) }
     var showEqualizer by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var selectedForConvert by remember { mutableStateOf(emptySet<Long>()) }
 
@@ -313,13 +323,22 @@ fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0)
 
     BackHandler(enabled = openPlaylist != null) { openPlaylist = null }
 
-    val visibleSongs = remember(songs, section, query, favourites, history, openPlaylist, playlists) {
+    val visibleSongs = remember(
+        songs, section, query, favourites, history, openPlaylist, playlists, playlistSorts, addedTimes
+    ) {
         val base = when (section) {
             Section.ALL -> songs
             Section.FAVOURITES -> songs.filter { it.id in favourites }
             Section.RECENT -> history.mapNotNull { songsById[it] }
             Section.PLAYLISTS -> openPlaylist
-                ?.let { name -> playlists[name].orEmpty().mapNotNull { songsById[it] } }
+                ?.let { name ->
+                    sortPlaylistSongs(
+                        ids = playlists[name].orEmpty(),
+                        songsById = songsById,
+                        mode = playlistSorts[name] ?: SortMode.CUSTOM,
+                        added = addedTimes[name].orEmpty()
+                    )
+                }
                 ?: emptyList()
             Section.CONVERT -> songs.filter { it.format != "MP3" }
         }
@@ -395,6 +414,9 @@ fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0)
                     }
                     IconButton(onClick = { showEqualizer = true }) {
                         Icon(Icons.Default.Tune, contentDescription = "Equalizer", tint = Sonora.colors.text)
+                    }
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(Icons.Default.SettingsIcon, contentDescription = "Settings", tint = Sonora.colors.text)
                     }
                     IconButton(onClick = {
                         if (permissionGranted) reload()
@@ -506,6 +528,22 @@ fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0)
 
                     section == Section.PLAYLISTS && openPlaylist == null -> PlaylistList(
                         playlists = playlists,
+                        sort = playlistsSort,
+                        createdTimes = createdTimes,
+                        onSortChange = {
+                            playlistsSort = it
+                            store.setPlaylistsSort(it)
+                        },
+                        onMove = { from, to ->
+                            playlists = LinkedHashMap(playlists).also { copy ->
+                                val names = moveItem(copy.keys.toList(), from, to)
+                                val reordered = LinkedHashMap<String, List<Long>>()
+                                names.forEach { name -> copy[name]?.let { reordered[name] = it } }
+                                copy.clear()
+                                copy.putAll(reordered)
+                            }
+                        },
+                        onMoveFinished = { playlists = store.reorderPlaylists(playlists.keys.toList()) },
                         onOpen = { openPlaylist = it },
                         onDelete = { playlistToDelete = it },
                         onCreate = { newPlaylistRequest = NewPlaylistRequest(null) }
@@ -537,6 +575,12 @@ fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0)
                                         tint = Sonora.colors.accent
                                     )
                                 }
+                                SortMenuButton(
+                                    current = playlistSorts[playlistName] ?: SortMode.CUSTOM,
+                                    description = "Sort playlist",
+                                    tint = Sonora.colors.accent,
+                                    onSelect = { playlistSorts = store.setPlaylistSort(playlistName, it) }
+                                )
                                 IconButton(
                                     onClick = {
                                         visibleSongs.firstOrNull()?.let { playFrom(visibleSongs, it) }
@@ -563,12 +607,39 @@ fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0)
                                 message = emptyMessage(section, query, songs.isEmpty())
                             )
                         } else {
+                            val listState = rememberLazyListState()
+                            // Dragging only makes sense in custom order and without a search filter.
+                            val reorderEnabled = section == Section.PLAYLISTS && playlistName != null &&
+                                (playlistSorts[playlistName] ?: SortMode.CUSTOM) == SortMode.CUSTOM &&
+                                query.isBlank()
+                            val reorder = rememberDragReorderState(
+                                listState = listState,
+                                onMove = { from, to ->
+                                    val fromId = visibleSongs.getOrNull(from)?.id
+                                    val toId = visibleSongs.getOrNull(to)?.id
+                                    if (playlistName != null && fromId != null && toId != null) {
+                                        playlists = playlists.toMutableMap().also { copy ->
+                                            copy[playlistName] = moveItem(copy[playlistName].orEmpty(), fromId, toId)
+                                        }
+                                    }
+                                },
+                                onFinished = {
+                                    if (playlistName != null) {
+                                        playlists = store.reorderPlaylist(playlistName, playlists[playlistName].orEmpty())
+                                    }
+                                }
+                            )
                             LazyColumn(
+                                state = listState,
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(visibleSongs, key = { it.id }) { song ->
                                     SongRow(
+                                        modifier = reorderModifier(reorder, song.id),
+                                        dragHandle = if (reorderEnabled) {
+                                            { ReorderHandle(reorder, song.id, Sonora.colors.textSecondary) }
+                                        } else null,
                                         song = song,
                                         isCurrent = song.id == currentId,
                                         isPlaying = song.id == currentId && connection.isPlaying,
@@ -597,6 +668,9 @@ fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0)
 
             if (showEqualizer) {
                 EqualizerSheet(connection = connection, onDismiss = { showEqualizer = false })
+            }
+            if (showSettings) {
+                SettingsSheet(onDismiss = { showSettings = false })
             }
 
             Spacer(Modifier.height(8.dp))
@@ -754,27 +828,55 @@ private fun emptyMessage(section: Section, query: String, libraryEmpty: Boolean)
 @Composable
 private fun PlaylistList(
     playlists: Map<String, List<Long>>,
+    sort: SortMode,
+    createdTimes: Map<String, Long>,
+    onSortChange: (SortMode) -> Unit,
+    onMove: (from: String, to: String) -> Unit,
+    onMoveFinished: () -> Unit,
     onOpen: (String) -> Unit,
     onDelete: (String) -> Unit,
     onCreate: () -> Unit
 ) {
     Column {
-        Button(onClick = onCreate) {
-            Icon(Icons.Default.Add, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("New playlist")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = onCreate) {
+                Icon(Icons.Default.Add, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("New playlist")
+            }
+            Spacer(Modifier.weight(1f))
+            if (playlists.size > 1) {
+                SortMenuButton(
+                    current = sort,
+                    description = "Sort playlists",
+                    tint = Sonora.colors.accent,
+                    onSelect = onSortChange
+                )
+            }
         }
         Spacer(Modifier.height(12.dp))
         if (playlists.isEmpty()) {
             InfoCard("No playlists yet", "Create one, then add songs from the ⋮ menu.")
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(playlists.keys.toList(), key = { it }) { name ->
+            val names = sortPlaylistNames(playlists.keys.toList(), sort, createdTimes)
+            val listState = rememberLazyListState()
+            val reorderEnabled = sort == SortMode.CUSTOM && names.size > 1
+            val reorder = rememberDragReorderState(
+                listState = listState,
+                onMove = { from, to ->
+                    val fromName = names.getOrNull(from)
+                    val toName = names.getOrNull(to)
+                    if (fromName != null && toName != null) onMove(fromName, toName)
+                },
+                onFinished = onMoveFinished
+            )
+            LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(names, key = { it }) { name ->
                     val count = playlists[name].orEmpty().size
                     Surface(
                         color = Sonora.colors.card,
                         shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.fillMaxWidth().clickable { onOpen(name) }
+                        modifier = reorderModifier(reorder, name).fillMaxWidth().clickable { onOpen(name) }
                     ) {
                         Row(
                             modifier = Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
@@ -793,6 +895,9 @@ private fun PlaylistList(
                             IconButton(onClick = { onDelete(name) }) {
                                 Icon(Icons.Default.Delete, contentDescription = "Delete playlist $name", tint = Sonora.colors.textSecondary)
                             }
+                            if (reorderEnabled) {
+                                ReorderHandle(reorder, name, Sonora.colors.textSecondary)
+                            }
                         }
                     }
                 }
@@ -803,6 +908,8 @@ private fun PlaylistList(
 
 @Composable
 private fun SongRow(
+    modifier: Modifier = Modifier,
+    dragHandle: (@Composable () -> Unit)? = null,
     song: Song,
     isCurrent: Boolean,
     isPlaying: Boolean,
@@ -818,7 +925,7 @@ private fun SongRow(
     Surface(
         color = if (isCurrent) Sonora.colors.accent.copy(alpha = 0.16f) else Sonora.colors.card,
         shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+        modifier = modifier.fillMaxWidth().clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 6.dp, end = 0.dp),
@@ -866,6 +973,7 @@ private fun SongRow(
                     }
                 }
             }
+            dragHandle?.invoke()
         }
     }
 }
@@ -1492,19 +1600,18 @@ internal fun Artwork(song: Song?, size: Dp, corner: Dp = 12.dp) {
 }
 
 internal suspend fun loadArtwork(context: Context, song: Song, px: Int): ImageBitmap? {
-    // Embedded-artwork thumbnails are only available through this API on Android 10+.
-    if (Build.VERSION.SDK_INT < 29) return null
     // Keyed per file: embedded art differs between tracks, and "Unknown album" files share an id.
     val key = "${song.id}-$px"
     artworkCache.get(key)?.let { return it }
     if (key in songsWithoutArtwork) return null
     return withContext(Dispatchers.IO) {
-        try {
-            val bitmap: Bitmap = context.contentResolver.loadThumbnail(song.uri, Size(px, px), null)
+        // Android's thumbnail first, then the picture stored inside the file.
+        val bitmap = ArtworkSource.load(context, song.uri, px)
+        if (bitmap != null) {
             val image = bitmap.asImageBitmap()
             artworkCache.put(key, image)
             image
-        } catch (e: Exception) {
+        } else {
             songsWithoutArtwork.add(key)
             null
         }

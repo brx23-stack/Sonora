@@ -90,6 +90,14 @@ class EqualizerController(context: Context, private val player: ExoPlayer) {
         }
     }
 
+    /** Re-reads the saved settings. Used by the crossfade helper, which never receives UI commands. */
+    fun refresh() {
+        on = prefs.getBoolean(KEY_ON, false)
+        bass = prefs.getInt(KEY_BASS, 0)
+        preset = prefs.getInt(KEY_PRESET, -1)
+        applySaved()
+    }
+
     fun setActive(active: Boolean) {
         on = active
         prefs.edit().putBoolean(KEY_ON, active).apply()

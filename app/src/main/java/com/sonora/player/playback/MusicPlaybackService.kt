@@ -28,6 +28,7 @@ import com.sonora.player.visualizer.SonoraRenderersFactory
 class MusicPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var equalizer: EqualizerController? = null
+    private var crossfade: CrossfadeController? = null
     private var bitmapLoader: SonoraBitmapLoader? = null
 
     // Sleep timer lives here (not in the UI) so it still fires if the app is swiped away.
@@ -54,6 +55,10 @@ class MusicPlaybackService : MediaSessionService() {
             .build()
 
         equalizer = EqualizerController(this, player)
+
+        // Optional crossfade (gapless is the engine's normal behaviour and stays the fallback).
+        PlaybackSettings.init(this)
+        crossfade = CrossfadeController(this, player)
 
         // A file that can't be played is skipped here, in the service, so it also works when the
         // app window is closed or the screen is off.
@@ -212,6 +217,8 @@ class MusicPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(sleepRunnable)
+        crossfade?.release()
+        crossfade = null
         equalizer?.release()
         equalizer = null
         bitmapLoader?.release()

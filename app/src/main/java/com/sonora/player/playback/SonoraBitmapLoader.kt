@@ -5,10 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.net.Uri
-import android.os.Build
-import android.provider.MediaStore
 import android.util.LruCache
-import android.util.Size
 import androidx.core.content.ContextCompat
 import androidx.media3.common.util.BitmapLoader
 import com.google.common.util.concurrent.Futures
@@ -52,24 +49,7 @@ class SonoraBitmapLoader(private val context: Context) : BitmapLoader {
         executor.shutdown()
     }
 
-    private fun load(uri: Uri): Bitmap {
-        val loaded: Bitmap? = try {
-            if (Build.VERSION.SDK_INT >= 29) {
-                // The queue items carry the song's own MediaStore URI as their artwork URI.
-                if (uri.authority == MediaStore.AUTHORITY) {
-                    context.contentResolver.loadThumbnail(uri, Size(SIZE, SIZE), null)
-                } else {
-                    null
-                }
-            } else {
-                // Android 9 and older: the classic album-art URI is a readable image.
-                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-            }
-        } catch (e: Exception) {
-            null
-        }
-        return loaded ?: placeholder()
-    }
+    private fun load(uri: Uri): Bitmap = ArtworkSource.load(context, uri, SIZE) ?: placeholder()
 
     private fun placeholder(): Bitmap {
         val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
