@@ -28,6 +28,7 @@ import com.sonora.player.R
 import com.sonora.player.data.UserLibraryStore
 import com.sonora.player.visualizer.SonoraRenderersFactory
 import com.sonora.player.widget.SonoraWidget
+import com.sonora.player.widget.WidgetShortcuts
 
 class MusicPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
@@ -176,14 +177,33 @@ class MusicPlaybackService : MediaSessionService() {
         player.currentMediaItem?.mediaId?.toLongOrNull()?.let { libraryStore?.addPlay(it) }
     }
 
-    private fun updateWidget(player: Player) {
+    private fun updateWidget(
+        player: Player,
+        playing: Boolean = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+    ) {
         val meta = player.currentMediaItem?.mediaMetadata
         SonoraWidget.save(
             this,
             title = meta?.title?.toString(),
             artist = meta?.artist?.toString(),
-            playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+            art = meta?.artworkUri,
+            playing = playing
         )
+    }
+
+    /** A shortcut tile on the widget was tapped: play that list from the start. */
+    private fun playShortcut(session: MediaSession, key: String) {
+        val context = applicationContext
+        Thread {
+            val songs = runCatching { WidgetShortcuts.songs(context, key) }.getOrDefault(emptyList())
+            handler.post {
+                // The service may have been closed while the songs were loading.
+                if (mediaSession !== session || songs.isEmpty()) return@post
+                session.player.setMediaItems(songs.map { it.toMediaItem() }, 0, 0L)
+                session.player.prepare()
+                session.player.play()
+            }
+        }.start()
     }
 
     // Buttons on the home-screen widget arrive here.
@@ -194,7 +214,9 @@ class MusicPlaybackService : MediaSessionService() {
             // Without this, Media3 shows no notification when no screen has connected yet.
             if (!isSessionAdded(session)) addSession(session)
             val player = session.player
-            if (player.mediaItemCount > 0) {
+            if (action == SonoraWidget.ACTION_PLAY_LIST) {
+                intent.getStringExtra(SonoraWidget.EXTRA_LIST)?.let { playShortcut(session, it) }
+            } else if (player.mediaItemCount > 0) {
                 if (player.playbackState == Player.STATE_IDLE) player.prepare()
                 when (action) {
                     SonoraWidget.ACTION_TOGGLE ->
@@ -330,12 +352,7 @@ class MusicPlaybackService : MediaSessionService() {
         handler.removeCallbacks(tickRunnable)
         mediaSession?.player?.let {
             resumeStore?.savePosition(it)
-            SonoraWidget.save(
-                this,
-                title = it.currentMediaItem?.mediaMetadata?.title?.toString(),
-                artist = it.currentMediaItem?.mediaMetadata?.artist?.toString(),
-                playing = false
-            )
+            updateWidget(it, playing = false)
         }
         crossfade?.release()
         crossfade = null

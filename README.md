@@ -41,6 +41,10 @@ An Android-first, offline-capable local music player starter project. The projec
 ## New in 0.12.0
 - **8D audio**: the sound circles your head on headphones (8D button on Now Playing; rotation speed in Settings)
 
+## New in 0.13.0
+- **Better home screen widget**: cover art, a background colour taken from the cover, shortcuts to Favourites,
+  playlists, Most played and Recent, and a preview in the widget list. Make it shorter to hide the shortcuts.
+
 ## Windows app
 The `desktop` folder is a Windows version (Electron). The GitHub build adds `Sonora-portable.exe` and
 `Sonora-Setup.exe` to the same release as the APK. To run it from source: `cd desktop`, `npm ci`, `npm start`.

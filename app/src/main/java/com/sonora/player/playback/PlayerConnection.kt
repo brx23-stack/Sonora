@@ -379,21 +379,6 @@ class PlayerConnection(private val context: Context) {
             displayName = ""
         )
     }
-
-    private fun Song.toMediaItem(): MediaItem =
-        MediaItem.Builder()
-            .setMediaId(id.toString())
-            .setUri(uri)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(title)
-                    .setArtist(artist)
-                    .setAlbumTitle(album)
-                    // SonoraBitmapLoader reads the cover from the song itself (see ArtworkSource).
-                    .setArtworkUri(uri)
-                    .build()
-            )
-            .build()
 }
 
 /** Equalizer settings as reported by the playback service. Levels are in millibels (100 = 1 dB). */

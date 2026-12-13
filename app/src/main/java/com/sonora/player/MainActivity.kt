@@ -15,6 +15,7 @@ import com.sonora.player.playback.PlayerConnection
 import com.sonora.player.ui.MusicPlayerApp
 import com.sonora.player.ui.MusicPlayerTheme
 import com.sonora.player.ui.ThemeSettings
+import com.sonora.player.widget.SonoraWidget
 
 class MainActivity : ComponentActivity() {
     private lateinit var connection: PlayerConnection
@@ -64,6 +65,12 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(EXTRA_OPEN_NOW_PLAYING, false) == true) {
             openNowPlaying.intValue++
         }
+    }
+
+    // Playlists and favourites may have changed while the app was open.
+    override fun onStop() {
+        super.onStop()
+        SonoraWidget.redraw(this)
     }
 
     override fun onDestroy() {
