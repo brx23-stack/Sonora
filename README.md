@@ -41,6 +41,11 @@ An Android-first, offline-capable local music player starter project. The projec
 ## New in 0.12.0
 - **8D audio**: the sound circles your head on headphones (8D button on Now Playing; rotation speed in Settings)
 
+## Windows app
+The `desktop` folder is a Windows version (Electron). The GitHub build adds `Sonora-portable.exe` and
+`Sonora-Setup.exe` to the same release as the APK. To run it from source: `cd desktop`, `npm ci`, `npm start`.
+Playlist backups move between the phone and the computer (music files do not).
+
 ## Planned next
 1. More playback-engine options
 2. Room-backed storage if playlists grow large

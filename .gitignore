@@ -12,3 +12,6 @@ local.properties
 .DS_Store
 .externalNativeBuild/
 .cxx/
+
+desktop/node_modules/
+desktop/dist/

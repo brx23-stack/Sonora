@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'">
+  <title>Sonora</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <aside>
+    <div class="brand">SONORA</div>
+    <nav id="tabs"></nav>
+    <button id="settingsButton" class="nav">⚙ Settings</button>
+  </aside>
+  <main>
+    <header>
+      <input id="search" type="search" placeholder="Search songs, artists, albums">
+      <button id="addFolder">Add folder</button>
+      <button id="addFiles">Add files</button>
+      <button id="rescan" title="Refresh library" aria-label="Refresh library">⟳</button>
+    </header>
+    <div id="heading"></div>
+    <div id="list"></div>
+  </main>
+  <footer>
+    <button id="nowButton" class="now" title="Open Now Playing">
+      <img id="barArt" alt="">
+      <span><b id="barTitle">Nothing playing</b><small id="barArtist"></small></span>
+    </button>
+    <div class="transport">
+      <div>
+        <button id="shuffle" aria-label="Shuffle" title="Shuffle">⇄</button>
+        <button id="previous" aria-label="Previous" title="Previous">⏮</button>
+        <button id="toggle" aria-label="Play or pause" title="Play or pause (Space)">▶</button>
+        <button id="next" aria-label="Next" title="Next">⏭</button>
+        <button id="repeat" aria-label="Repeat" title="Repeat">↻</button>
+      </div>
+      <div class="seekRow"><span id="time">0:00</span><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position"><span id="length">0:00</span></div>
+    </div>
+    <div class="extras">
+      <button id="eightD" title="8D audio (use headphones)">8D</button>
+      <select id="speed" aria-label="Playback speed"></select>
+      <button id="queueButton" title="Queue" aria-label="Queue">☰</button>
+      <input id="volume" type="range" min="0" max="100" aria-label="Volume">
+    </div>
+  </footer>
+
+  <section id="nowPlaying" hidden>
+    <button id="closeNow" aria-label="Close">⌄</button>
+    <div class="stage">
+      <img id="nowArt" alt="">
+      <h2 id="nowTitle"></h2>
+      <p id="nowArtist"></p>
+      <canvas id="visualizer" width="600" height="120" title="Click to change the style"></canvas>
+    </div>
+    <div class="lyrics">
+      <div class="lyricsButtons">
+        <b>Lyrics</b>
+        <button id="findLyrics">Find online</button>
+        <button id="importLyrics">Import .lrc</button>
+        <button id="removeLyrics">Remove</button>
+      </div>
+      <div id="lyricsText"></div>
+    </div>
+  </section>
+
+  <section id="queue" hidden>
+    <div class="queueHead"><b>Queue</b><button id="clearUpcoming">Clear upcoming</button><button id="closeQueue" aria-label="Close queue">✕</button></div>
+    <div id="queueList"></div>
+  </section>
+
+  <div id="menu" hidden></div>
+  <div id="toast" hidden></div>
+  <dialog id="dialog"></dialog>
+
+  <script src="logic.js"></script>
+  <script src="player.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
