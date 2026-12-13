@@ -2,12 +2,14 @@ package com.sonora.player
 
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import com.sonora.player.playback.PlaybackSettings
 import com.sonora.player.playback.PlayerConnection
 import com.sonora.player.ui.MusicPlayerApp
@@ -19,6 +21,9 @@ class MainActivity : ComponentActivity() {
 
     // Counts notification taps; the UI opens Now Playing whenever this goes up.
     private val openNowPlaying = mutableIntStateOf(0)
+
+    // A file another app asked Sonora to play, until the UI has picked it up.
+    private val openFile = mutableStateOf<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,7 +40,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MusicPlayerTheme {
-                MusicPlayerApp(connection, openNowPlayingRequest = openNowPlaying.intValue)
+                MusicPlayerApp(
+                    connection,
+                    openNowPlayingRequest = openNowPlaying.intValue,
+                    openFile = openFile.value,
+                    onFileOpened = { openFile.value = null }
+                )
             }
         }
     }
@@ -48,6 +58,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        // Reopening from Recents replays the old intent; don't restart that file.
+        val fromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (intent?.action == Intent.ACTION_VIEW && !fromHistory) openFile.value = intent.data
         if (intent?.getBooleanExtra(EXTRA_OPEN_NOW_PLAYING, false) == true) {
             openNowPlaying.intValue++
         }

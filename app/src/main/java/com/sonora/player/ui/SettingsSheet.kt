@@ -12,6 +12,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,7 +47,12 @@ import kotlin.math.roundToInt
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SettingsSheet(onDismiss: () -> Unit) {
+internal fun SettingsSheet(
+    onDismiss: () -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+    canBackUp: Boolean
+) {
     val context = LocalContext.current
     val enabled = PlaybackSettings.crossfadeEnabled
     val seconds = PlaybackSettings.crossfadeSeconds
@@ -182,6 +189,94 @@ internal fun SettingsSheet(onDismiss: () -> Unit) {
                     color = Sonora.colors.textSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
+            }
+
+            // ReplayGain.
+            Spacer(Modifier.height(24.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Even out volume", color = Sonora.colors.text, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Turns loud songs down using their ReplayGain tags. Songs without tags don't change.",
+                        color = Sonora.colors.textSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Switch(
+                    checked = PlaybackSettings.replayGainEnabled,
+                    onCheckedChange = { PlaybackSettings.setReplayGainEnabled(context, it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Sonora.colors.onAccent,
+                        checkedTrackColor = Sonora.colors.accentFill
+                    ),
+                    modifier = Modifier.semantics { contentDescription = "Even out volume on or off" }
+                )
+            }
+
+            // 8D audio.
+            Spacer(Modifier.height(24.dp))
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("8D audio", color = Sonora.colors.text, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "The sound circles around your head. Use headphones. Crossfade pauses while this is on.",
+                        color = Sonora.colors.textSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Switch(
+                    checked = PlaybackSettings.eightDEnabled,
+                    onCheckedChange = { PlaybackSettings.setEightDEnabled(context, it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Sonora.colors.onAccent,
+                        checkedTrackColor = Sonora.colors.accentFill
+                    ),
+                    modifier = Modifier.semantics { contentDescription = "8D audio on or off" }
+                )
+            }
+            if (PlaybackSettings.eightDEnabled) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "One circle every ${PlaybackSettings.eightDSeconds} s",
+                    color = Sonora.colors.text,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Slider(
+                    value = PlaybackSettings.eightDSeconds.toFloat(),
+                    onValueChange = { PlaybackSettings.setEightDSeconds(context, it.roundToInt()) },
+                    valueRange = PlaybackSettings.MIN_EIGHT_D_SECONDS.toFloat()..
+                        PlaybackSettings.MAX_EIGHT_D_SECONDS.toFloat(),
+                    steps = PlaybackSettings.MAX_EIGHT_D_SECONDS - PlaybackSettings.MIN_EIGHT_D_SECONDS - 1,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Sonora.colors.accent,
+                        activeTrackColor = Sonora.colors.accent,
+                        inactiveTrackColor = Sonora.colors.inactive
+                    ),
+                    modifier = Modifier.semantics { contentDescription = "Seconds for one 8D circle" }
+                )
+            }
+
+            // Backup.
+            Spacer(Modifier.height(24.dp))
+            Text(
+                "Playlist backup",
+                color = Sonora.colors.accent,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Save playlists, favourites and play counts to a file. Restoring adds them to what you have. Music files are not included.",
+                color = Sonora.colors.textSecondary,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onExport, enabled = canBackUp) { Text("Back up") }
+                OutlinedButton(onClick = onImport, enabled = canBackUp) { Text("Restore") }
             }
         }
     }

@@ -17,7 +17,9 @@ class LocalMusicRepository(private val context: Context) {
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.DISPLAY_NAME
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.TRACK
         )
         // Include every playable audio file (MP3, M4A, OPUS, OGG, FLAC, WAV, AAC...),
         // including voice notes and recordings, but skip system ringtones and alerts.
@@ -40,6 +42,9 @@ class LocalMusicRepository(private val context: Context) {
             val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val fileNameColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
 
+            val pathColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+            val trackColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
+
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idColumn)
                 val title = cursor.getString(titleColumn).cleanOr("Unknown title")
@@ -51,7 +56,10 @@ class LocalMusicRepository(private val context: Context) {
                     albumId = cursor.getLong(albumIdColumn),
                     durationMs = cursor.getLong(durationColumn),
                     uri = ContentUris.withAppendedId(collection, id),
-                    displayName = cursor.getString(fileNameColumn).cleanOr(title)
+                    displayName = cursor.getString(fileNameColumn).cleanOr(title),
+                    folder = cursor.getString(pathColumn)?.substringBeforeLast('/', "").orEmpty(),
+                    // MediaStore stores disc * 1000 + track, so disc order is kept too.
+                    track = cursor.getInt(trackColumn)
                 )
             }
         }

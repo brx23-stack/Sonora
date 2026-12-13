@@ -8,8 +8,10 @@ import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
 import kotlin.math.PI
 import kotlin.math.abs
@@ -63,6 +65,19 @@ class CrossfadeController(private val context: Context, private val player: ExoP
     private var phaseStartedAt = 0L
 
     private val listener = object : Player.Listener {
+        // A new song's tags have been read: set its ReplayGain volume straight away.
+        override fun onTracksChanged(tracks: Tracks) {
+            if (phase == Phase.IDLE || phase == Phase.ARMED) applyGain()
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            when (phase) {
+                Phase.ARMED -> disarm()
+                Phase.FADING, Phase.RESYNC, Phase.HANDOFF -> abort(blockCurrent = false)
+                Phase.IDLE -> Unit
+            }
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying && (phase == Phase.IDLE || phase == Phase.ARMED)) schedule(100L)
         }
@@ -130,14 +145,18 @@ class CrossfadeController(private val context: Context, private val player: ExoP
 
     private fun tickWaiting() {
         // Safety net: the music must never stay muted outside a transition.
-        if (player.volume < 1f) player.volume = 1f
+        applyGain()
 
         // Paused or buffering: stop polling; onIsPlayingChanged starts it again.
         if (!player.isPlaying) {
             if (phase == Phase.ARMED) disarm()
             return
         }
-        if (!PlaybackSettings.crossfadeEnabled) {
+        // The hand-over timing assumes normal speed, and the second player has no 8D effect,
+        // so both of those use plain gapless playback.
+        if (!PlaybackSettings.crossfadeEnabled || PlaybackSettings.eightDEnabled ||
+            player.playbackParameters.speed != 1f
+        ) {
             if (phase == Phase.ARMED) disarm()
             schedule(IDLE_POLL_MS)
             return
@@ -226,7 +245,9 @@ class CrossfadeController(private val context: Context, private val player: ExoP
 
     private fun tickFading() {
         val duration = player.duration
-        if (!player.playWhenReady || !PlaybackSettings.crossfadeEnabled || duration == C.TIME_UNSET) {
+        if (!player.playWhenReady || !PlaybackSettings.crossfadeEnabled || PlaybackSettings.eightDEnabled ||
+            duration == C.TIME_UNSET
+        ) {
             abort(blockCurrent = true)
             return
         }
@@ -238,15 +259,15 @@ class CrossfadeController(private val context: Context, private val player: ExoP
         }
         // Equal-power curves keep the loudness steady while the two tracks overlap.
         val progress = (1f - remaining.toFloat() / fadeMs).coerceIn(0f, 1f)
-        player.volume = cos(progress * HALF_PI)
-        helper?.volume = sin(progress * HALF_PI)
+        player.volume = cos(progress * HALF_PI) * ReplayGain.volume(player)
+        helper?.let { it.volume = sin(progress * HALF_PI) * ReplayGain.volume(it) }
         schedule(FRAME_MS)
     }
 
     private fun beginResync() {
         phase = Phase.RESYNC
         player.volume = 0f
-        helper?.volume = 1f
+        helper?.let { it.volume = ReplayGain.volume(it) }
         seekPending = true
         attempts = 0
         latencyMs = INITIAL_LATENCY_MS
@@ -307,15 +328,15 @@ class CrossfadeController(private val context: Context, private val player: ExoP
         }
         // Both are playing nearly the same audio now, so a plain linear overlap keeps it level.
         val t = ((SystemClock.uptimeMillis() - phaseStartedAt).toFloat() / HANDOFF_MS).coerceIn(0f, 1f)
-        player.volume = t
-        h.volume = 1f - t
+        player.volume = t * ReplayGain.volume(player)
+        h.volume = (1f - t) * ReplayGain.volume(h)
         if (t >= 1f) finish() else schedule(FRAME_MS)
     }
 
     private fun finish() {
         stopHelper()
-        player.volume = 1f
         phase = Phase.IDLE
+        applyGain()
         armedFor = null
         expectedNextId = null
         schedule(100L)
@@ -325,12 +346,17 @@ class CrossfadeController(private val context: Context, private val player: ExoP
     private fun abort(blockCurrent: Boolean) {
         val key = "${player.currentMediaItemIndex}:${player.currentMediaItem?.mediaId}"
         stopHelper()
-        player.volume = 1f
         phase = Phase.IDLE
+        applyGain()
         armedFor = null
         expectedNextId = null
         if (blockCurrent) finishedKey = key
         if (player.isPlaying) schedule(IDLE_POLL_MS)
+    }
+
+    private fun applyGain() {
+        val volume = ReplayGain.volume(player)
+        if (player.volume != volume) player.volume = volume
     }
 
     private fun disarm() {

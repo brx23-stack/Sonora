@@ -11,8 +11,10 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
@@ -23,13 +25,34 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.sonora.player.MainActivity
 import com.sonora.player.R
+import com.sonora.player.data.UserLibraryStore
 import com.sonora.player.visualizer.SonoraRenderersFactory
+import com.sonora.player.widget.SonoraWidget
 
 class MusicPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var equalizer: EqualizerController? = null
     private var crossfade: CrossfadeController? = null
     private var bitmapLoader: SonoraBitmapLoader? = null
+
+    // Resume and play counts are tracked here, so they work with the app window closed.
+    private var resumeStore: PlaybackStateStore? = null
+    private var libraryStore: UserLibraryStore? = null
+    private var listenedMs = 0L
+    private var countedCurrent = false
+    private var trackedId: String? = null
+    private var ticks = 0
+
+    // Runs once a second while music plays.
+    private val tickRunnable = object : Runnable {
+        override fun run() {
+            val player = mediaSession?.player ?: return
+            if (!player.isPlaying) return
+            countListening(player)
+            if (++ticks % 5 == 0) resumeStore?.savePosition(player)
+            handler.postDelayed(this, TICK_MS)
+        }
+    }
 
     // Sleep timer lives here (not in the UI) so it still fires if the app is swiped away.
     private val handler = Handler(Looper.getMainLooper())
@@ -64,13 +87,52 @@ class MusicPlaybackService : MediaSessionService() {
         // app window is closed or the screen is off.
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
+                // Playing or paused stays as it was, so a missing file never starts music by itself.
                 if (player.hasNextMediaItem()) {
                     player.seekToNextMediaItem()
                     player.prepare()
-                    player.play()
                 }
             }
         })
+
+        // Bring back the last queue, then start saving changes to it.
+        val resume = PlaybackStateStore(this)
+        resumeStore = resume
+        libraryStore = UserLibraryStore(this)
+        resume.restore(player)
+        trackedId = player.currentMediaItem?.mediaId
+        player.addListener(object : Player.Listener {
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) resume.saveQueue(player)
+            }
+
+            override fun onEvents(p: Player, events: Player.Events) {
+                resume.savePosition(p)
+                if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) {
+                    handler.removeCallbacks(tickRunnable)
+                    if (p.isPlaying) handler.postDelayed(tickRunnable, TICK_MS)
+                }
+                if (events.containsAny(
+                        Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                        Player.EVENT_MEDIA_METADATA_CHANGED,
+                        Player.EVENT_PLAYBACK_STATE_CHANGED
+                    )
+                ) {
+                    updateWidget(p)
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // Editing the queue around the current song must not restart its count.
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT || mediaItem?.mediaId != trackedId) {
+                    trackedId = mediaItem?.mediaId
+                    listenedMs = 0L
+                    countedCurrent = false
+                }
+            }
+        })
+        updateWidget(player)
 
         // Same single Media3 notification as before, now with Sonora's own status-bar icon and
         // a normal-priority channel (some phones hide low-priority media notifications).
@@ -100,6 +162,54 @@ class MusicPlaybackService : MediaSessionService() {
             .setBitmapLoader(artworkLoader)
             .setCallback(SessionCallback())
             .build()
+    }
+
+    /** A play counts after 30 seconds of listening, or half the song if it is shorter. */
+    private fun countListening(player: Player) {
+        if (countedCurrent) return
+        listenedMs += TICK_MS
+        val duration = player.duration
+        val needed = if (duration == C.TIME_UNSET || duration <= 0L) MIN_LISTEN_MS
+        else minOf(MIN_LISTEN_MS, duration / 2)
+        if (listenedMs < needed) return
+        countedCurrent = true
+        player.currentMediaItem?.mediaId?.toLongOrNull()?.let { libraryStore?.addPlay(it) }
+    }
+
+    private fun updateWidget(player: Player) {
+        val meta = player.currentMediaItem?.mediaMetadata
+        SonoraWidget.save(
+            this,
+            title = meta?.title?.toString(),
+            artist = meta?.artist?.toString(),
+            playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+        )
+    }
+
+    // Buttons on the home-screen widget arrive here.
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val session = mediaSession
+        val action = intent?.action
+        if (session != null && action != null && action.startsWith(SonoraWidget.ACTION_PREFIX)) {
+            // Without this, Media3 shows no notification when no screen has connected yet.
+            if (!isSessionAdded(session)) addSession(session)
+            val player = session.player
+            if (player.mediaItemCount > 0) {
+                if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                when (action) {
+                    SonoraWidget.ACTION_TOGGLE ->
+                        if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
+                            player.pause()
+                        } else {
+                            if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition(0)
+                            player.play()
+                        }
+                    SonoraWidget.ACTION_NEXT -> player.seekToNext()
+                    SonoraWidget.ACTION_PREVIOUS -> player.seekToPrevious()
+                }
+            }
+        }
+        return super.onStartCommand(intent, flags, startId)
     }
 
     // Silent, visible on the lock screen, and not low priority. Media3 uses this channel if it exists.
@@ -217,6 +327,16 @@ class MusicPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(sleepRunnable)
+        handler.removeCallbacks(tickRunnable)
+        mediaSession?.player?.let {
+            resumeStore?.savePosition(it)
+            SonoraWidget.save(
+                this,
+                title = it.currentMediaItem?.mediaMetadata?.title?.toString(),
+                artist = it.currentMediaItem?.mediaMetadata?.artist?.toString(),
+                playing = false
+            )
+        }
         crossfade?.release()
         crossfade = null
         equalizer?.release()
@@ -234,6 +354,8 @@ class MusicPlaybackService : MediaSessionService() {
     companion object {
         const val CHANNEL_ID = "sonora_playback"
         private const val OLD_CHANNEL_ID = "default_channel_id"
+        private const val TICK_MS = 1000L
+        private const val MIN_LISTEN_MS = 30_000L
 
         const val ACTION_SET_SLEEP_TIMER = "com.sonora.player.SET_SLEEP_TIMER"
         const val ACTION_GET_SLEEP_TIMER = "com.sonora.player.GET_SLEEP_TIMER"

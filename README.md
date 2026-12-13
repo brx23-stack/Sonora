@@ -29,8 +29,20 @@ An Android-first, offline-capable local music player starter project. The projec
 - Unplayable or missing files are skipped instead of stalling playback
 - **Album artwork** in the list and now-playing bar (Android 10+) and in the notification
 
+## New in 0.11.0
+- **Resume**: the queue, song, position, shuffle, repeat and speed come back after the app is closed
+- **Albums, Artists, Folders** and **Most played** tabs
+- **Playlist backup**: save and restore playlists, favourites and play counts (Settings)
+- **Home screen widget** with previous, play/pause and next
+- **Open with Sonora** for audio files in other apps
+- **Playback speed** from 0.5x to 2x (crossfade pauses at speeds other than 1x)
+- **Even out volume** (ReplayGain, turns loud songs down; Settings)
+
+## New in 0.12.0
+- **8D audio**: the sound circles your head on headphones (8D button on Now Playing; rotation speed in Settings)
+
 ## Planned next
-1. Queue persistence, crossfade, ReplayGain and more playback-engine options
+1. More playback-engine options
 2. Room-backed storage if playlists grow large
 3. Spotify playlist/account companion integration (subject to Spotify API eligibility and playback restrictions)
 4. Desktop edition using shared domain logic and a desktop-specific playback layer

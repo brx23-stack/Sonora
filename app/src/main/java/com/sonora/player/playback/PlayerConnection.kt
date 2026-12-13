@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,9 @@ class PlayerConnection(private val context: Context) {
         private set
     var currentMediaId by mutableStateOf<String?>(null)
         private set
+    /** The current item described as a song, for items that aren't in the library. */
+    var currentItem by mutableStateOf<Song?>(null)
+        private set
     var positionMs by mutableLongStateOf(0L)
         private set
     var durationMs by mutableLongStateOf(0L)
@@ -44,6 +48,12 @@ class PlayerConnection(private val context: Context) {
         private set
     var repeatMode by mutableIntStateOf(Player.REPEAT_MODE_OFF)
         private set
+
+    var playbackSpeed by mutableFloatStateOf(1f)
+        private set
+
+    /** A file to play as soon as the service is connected. */
+    private var pendingExternal: Song? = null
 
     /** Sleep timer deadline in [SystemClock.elapsedRealtime] terms, or 0 when no timer is set. */
     var sleepEndsAt by mutableLongStateOf(0L)
@@ -91,6 +101,7 @@ class PlayerConnection(private val context: Context) {
                 refreshQueue(c)
                 refreshSleepTimer()
                 refreshEqualizer()
+                pendingExternal?.let { playExternal(it) }
             } catch (e: Exception) {
                 isConnected = false
             }
@@ -109,8 +120,10 @@ class PlayerConnection(private val context: Context) {
         isPlaying = p.isPlaying
         currentMediaId = p.currentMediaItem?.mediaId
         currentIndex = p.currentMediaItemIndex
+        currentItem = p.currentMediaItem?.toSong()
         shuffleEnabled = p.shuffleModeEnabled
         repeatMode = p.repeatMode
+        playbackSpeed = p.playbackParameters.speed
         durationMs = p.duration.coerceAtLeast(0L)
         positionMs = p.currentPosition
     }
@@ -128,6 +141,27 @@ class PlayerConnection(private val context: Context) {
         c.setMediaItems(songs.map { it.toMediaItem() }, startIndex.coerceIn(0, songs.lastIndex), 0L)
         c.prepare()
         c.play()
+    }
+
+    /** Plays one file opened from another app. It is not remembered for next time. */
+    fun playExternal(song: Song) {
+        val c = controller
+        if (c == null) {
+            pendingExternal = song
+            return
+        }
+        pendingExternal = null
+        val item = song.toMediaItem()
+        val metadata = item.mediaMetadata.buildUpon()
+            .setExtras(PlaybackStateStore.externalExtras())
+            .build()
+        c.setMediaItem(item.buildUpon().setMediaMetadata(metadata).build())
+        c.prepare()
+        c.play()
+    }
+
+    fun setSpeed(speed: Float) {
+        controller?.setPlaybackSpeed(speed)
     }
 
     fun playNext(song: Song) {
@@ -150,6 +184,7 @@ class PlayerConnection(private val context: Context) {
             c.pause()
         } else {
             if (c.playbackState == Player.STATE_ENDED) c.seekToDefaultPosition(0)
+            if (c.playbackState == Player.STATE_IDLE) c.prepare()
             c.play()
         }
     }
@@ -328,6 +363,21 @@ class PlayerConnection(private val context: Context) {
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
+    }
+
+    private fun MediaItem.toSong(): Song? {
+        // The artwork address is the song's own address (see toMediaItem).
+        val uri = mediaMetadata.artworkUri ?: return null
+        return Song(
+            id = mediaId.toLongOrNull() ?: return null,
+            title = mediaMetadata.title?.toString() ?: "Unknown title",
+            artist = mediaMetadata.artist?.toString() ?: "Unknown artist",
+            album = mediaMetadata.albumTitle?.toString() ?: "Unknown album",
+            albumId = 0L,
+            durationMs = 0L,
+            uri = uri,
+            displayName = ""
+        )
     }
 
     private fun Song.toMediaItem(): MediaItem =

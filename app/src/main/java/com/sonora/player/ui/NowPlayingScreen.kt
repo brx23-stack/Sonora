@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -100,6 +101,7 @@ import com.sonora.player.lyrics.Lyrics
 import com.sonora.player.lyrics.LyricsRepository
 import com.sonora.player.lyrics.currentLineIndex
 import com.sonora.player.model.Song
+import com.sonora.player.playback.PlaybackSettings
 import com.sonora.player.playback.PlayerConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -141,6 +143,7 @@ private fun NowPlayingContent(connection: PlayerConnection, song: Song, onClose:
     val theme = rememberArtworkTheme(song, bitmap)
     var showQueue by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
+    var showSpeed by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var dragPosition by remember { mutableFloatStateOf(0f) }
 
@@ -373,6 +376,20 @@ private fun NowPlayingContent(connection: PlayerConnection, song: Song, onClose:
                         onClick = { scope.launch { pageScroll.animateScrollTo(pageScroll.maxValue) } },
                         label = { Text("Lyrics") }
                     )
+                    FilterChip(
+                        selected = connection.playbackSpeed != 1f,
+                        onClick = { showSpeed = true },
+                        label = { Text(speedLabel(connection.playbackSpeed)) }
+                    )
+                    FilterChip(
+                        selected = PlaybackSettings.eightDEnabled,
+                        onClick = {
+                            val on = !PlaybackSettings.eightDEnabled
+                            PlaybackSettings.setEightDEnabled(context, on)
+                            if (on) Toast.makeText(context, "8D on. Use headphones.", Toast.LENGTH_SHORT).show()
+                        },
+                        label = { Text("8D") }
+                    )
                     IconButton(onClick = { showQueue = true }) {
                         Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Queue", tint = Color.White)
                     }
@@ -434,6 +451,33 @@ private fun NowPlayingContent(connection: PlayerConnection, song: Song, onClose:
 
     if (showQueue) {
         QueueSheet(connection = connection, onDismiss = { showQueue = false })
+    }
+    if (showSpeed) {
+        AlertDialog(
+            onDismissRequest = { showSpeed = false },
+            title = { Text("Playback speed") },
+            text = {
+                Column {
+                    listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { speed ->
+                        TextButton(
+                            onClick = {
+                                connection.setSpeed(speed)
+                                showSpeed = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            val selected = if (speed == connection.playbackSpeed) "  ✓" else ""
+                            Text(speedLabel(speed) + selected, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    if (PlaybackSettings.crossfadeEnabled) {
+                        Text("Crossfade pauses at speeds other than 1×.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showSpeed = false }) { Text("Cancel") } }
+        )
     }
     if (showSleep) {
         SleepTimerDialog(
@@ -611,3 +655,5 @@ private fun ImmersiveBackground(bitmap: ImageBitmap?, theme: ArtworkTheme) {
         }
     }
 }
+
+private fun speedLabel(speed: Float): String = speed.toString().removeSuffix(".0") + "×"

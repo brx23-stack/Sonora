@@ -37,6 +37,27 @@ class UserLibraryStore(context: Context) {
         return updated
     }
 
+    // ---- Play counts ----
+
+    fun loadPlayCounts(): Map<Long, Int> {
+        val obj = readObject(KEY_PLAY_COUNTS)
+        val result = HashMap<Long, Int>()
+        val ids = obj.keys()
+        while (ids.hasNext()) {
+            val id = ids.next()
+            result[id.toLongOrNull() ?: continue] = obj.optInt(id)
+        }
+        return result
+    }
+
+    fun addPlay(id: Long) = setPlayCount(id, (loadPlayCounts()[id] ?: 0) + 1)
+
+    fun setPlayCount(id: Long, count: Int) {
+        val obj = readObject(KEY_PLAY_COUNTS)
+        obj.put(id.toString(), count)
+        prefs.edit().putString(KEY_PLAY_COUNTS, obj.toString()).apply()
+    }
+
     // ---- Playlists ----
 
     fun loadPlaylists(): Map<String, List<Long>> {
@@ -65,6 +86,31 @@ class UserLibraryStore(context: Context) {
         }
         savePlaylists(playlists)
         return playlists
+    }
+
+    /** Adds songs from a backup to a playlist, creating it if needed. */
+    fun mergePlaylist(name: String, songIds: List<Long>, added: Map<Long, Long>, created: Long, sort: SortMode?) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        val playlists = loadPlaylists().toMutableMap()
+        val current = playlists[clean]
+        playlists[clean] = (current.orEmpty() + songIds).distinct()
+        savePlaylists(playlists)
+
+        val allAdded = readObject(KEY_PLAYLIST_ADDED)
+        val inner = allAdded.optJSONObject(clean) ?: JSONObject().also { allAdded.put(clean, it) }
+        added.forEach { (id, time) -> if (!inner.has(id.toString())) inner.put(id.toString(), time) }
+        prefs.edit().putString(KEY_PLAYLIST_ADDED, allAdded.toString()).apply()
+
+        // A playlist that was already here keeps its own date and sort order.
+        if (current == null) {
+            if (created > 0L) {
+                val allCreated = readObject(KEY_PLAYLIST_CREATED)
+                allCreated.put(clean, created)
+                prefs.edit().putString(KEY_PLAYLIST_CREATED, allCreated.toString()).apply()
+            }
+            if (sort != null) setPlaylistSort(clean, sort)
+        }
     }
 
     fun deletePlaylist(name: String): Map<String, List<Long>> {
@@ -313,6 +359,7 @@ class UserLibraryStore(context: Context) {
     private companion object {
         const val KEY_FAVOURITES = "favourites"
         const val KEY_HISTORY = "history"
+        const val KEY_PLAY_COUNTS = "play_counts"
         const val KEY_PLAYLISTS = "playlists"
         const val KEY_IMPORTED = "imported_songs"
         const val KEY_PLAYLIST_SORT = "playlist_sort"

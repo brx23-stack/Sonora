@@ -6,6 +6,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
+import com.sonora.player.audio.EightDProcessor
 
 /**
  * The stock [DefaultRenderersFactory] with one addition: decoded audio also flows through a
@@ -18,6 +19,6 @@ class SonoraRenderersFactory(context: Context) : DefaultRenderersFactory(context
         enableFloatOutput: Boolean,
         enableAudioTrackPlaybackParams: Boolean
     ): AudioSink? = DefaultAudioSink.Builder(context)
-        .setAudioProcessors(arrayOf<AudioProcessor>(TeeAudioProcessor(AudioTap.sink)))
+        .setAudioProcessors(arrayOf<AudioProcessor>(EightDProcessor(), TeeAudioProcessor(AudioTap.sink)))
         .build()
 }

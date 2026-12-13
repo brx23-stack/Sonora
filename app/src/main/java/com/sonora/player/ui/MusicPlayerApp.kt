@@ -128,7 +128,11 @@ import androidx.media3.common.Player
 import com.sonora.player.convert.ConversionJob
 import com.sonora.player.convert.ConversionManager
 import com.sonora.player.convert.ConversionStatus
+import com.sonora.player.data.GroupInfo
+import com.sonora.player.data.GroupKind
+import com.sonora.player.data.PlaylistBackup
 import com.sonora.player.data.SortMode
+import com.sonora.player.data.groupSongs
 import com.sonora.player.data.UserLibraryStore
 import com.sonora.player.library.FileImporter
 import com.sonora.player.library.LocalMusicRepository
@@ -150,14 +154,30 @@ private enum class Section(val label: String) {
     ALL("All"),
     FAVOURITES("Favourites"),
     RECENT("Recent"),
+    MOST_PLAYED("Most played"),
+    ALBUMS("Albums"),
+    ARTISTS("Artists"),
+    FOLDERS("Folders"),
     PLAYLISTS("Playlists"),
     CONVERT("Convert")
 }
 
 private data class NewPlaylistRequest(val songToAdd: Song?)
 
+private fun Section.groupKind(): GroupKind? = when (this) {
+    Section.ALBUMS -> GroupKind.ALBUM
+    Section.ARTISTS -> GroupKind.ARTIST
+    Section.FOLDERS -> GroupKind.FOLDER
+    else -> null
+}
+
 @Composable
-fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0) {
+fun MusicPlayerApp(
+    connection: PlayerConnection,
+    openNowPlayingRequest: Int = 0,
+    openFile: Uri? = null,
+    onFileOpened: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { UserLibraryStore(context) }
@@ -191,6 +211,8 @@ fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0)
         )
     ) { mutableStateOf(Section.ALL) }
     var openPlaylist by rememberSaveable { mutableStateOf<String?>(null) }
+    // The album, artist or folder that is open.
+    var openGroup by rememberSaveable { mutableStateOf<String?>(null) }
     var favourites by remember { mutableStateOf(store.loadFavourites()) }
     var playlists by remember { mutableStateOf(store.loadPlaylists()) }
     // How each playlist's songs, and the list of playlists, are ordered (default: saved order).
@@ -207,6 +229,21 @@ fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0)
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var selectedForConvert by remember { mutableStateOf(emptySet<Long>()) }
+
+    // "Open with Sonora" from a file manager or chat app.
+    LaunchedEffect(openFile) {
+        val uri = openFile ?: return@LaunchedEffect
+        val song = withContext(Dispatchers.IO) {
+            runCatching { FileImporter.read(context, uri) }.getOrNull()
+        }
+        if (song != null) {
+            connection.playExternal(song)
+            showNowPlaying = true
+        } else {
+            Toast.makeText(context, "Couldn't open that file", Toast.LENGTH_SHORT).show()
+        }
+        onFileOpened()
+    }
 
     // Tapping the playback notification asks MainActivity to open the full player.
     LaunchedEffect(openNowPlayingRequest) {
@@ -271,6 +308,55 @@ fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0)
         }
     }
 
+    // ---- Backup ----
+
+    fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+
+    val exportBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        // Read the library again, so no song is left out of the file.
+                        val all = repository.loadSongs() + store.loadImported()
+                        val text = PlaylistBackup.export(store, all)
+                        context.contentResolver.openOutputStream(uri, "wt")!!
+                            .bufferedWriter().use { it.write(text) }
+                    }.isSuccess
+                }
+                toast(if (saved) "Backup saved" else "Couldn't save the backup")
+            }
+        }
+    }
+
+    val importBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val all = repository.loadSongs() + store.loadImported()
+                        val text = context.contentResolver.openInputStream(uri)!!
+                            .bufferedReader().use { it.readText() }
+                        PlaylistBackup.import(store, all, text)
+                    }.getOrNull()
+                }
+                // Refresh even after a failure, in case part of the file was read.
+                favourites = store.loadFavourites()
+                playlists = store.loadPlaylists()
+                playlistSorts = store.loadPlaylistSorts()
+                toast(
+                    if (result == null) "Couldn't read that backup"
+                    else "Restored ${result.playlists} playlists and ${result.favourites} favourites" +
+                        if (result.missing > 0) ". ${result.missing} songs aren't on this phone." else ""
+                )
+            }
+        }
+    }
+
     // Show newly converted files in the library as soon as they are saved.
     val completedConversions = ConversionManager.completedCount
     LaunchedEffect(completedConversions) {
@@ -306,7 +392,8 @@ fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0)
 
     val songsById = remember(songs) { songs.associateBy { it.id } }
     val currentId = connection.currentMediaId?.toLongOrNull()
-    val currentSong = currentId?.let { songsById[it] }
+    // Songs that aren't in the library (opened from another app) still show in the player.
+    val currentSong = currentId?.let { songsById[it] } ?: connection.currentItem
 
     // Tell the user when a file couldn't be played and was skipped.
     val playbackErrors = connection.playbackErrorCount
@@ -321,15 +408,41 @@ fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0)
         if (currentId != null) history = store.addToHistory(currentId)
     }
 
-    BackHandler(enabled = openPlaylist != null) { openPlaylist = null }
+    BackHandler(enabled = openPlaylist != null || openGroup != null) {
+        openPlaylist = null
+        openGroup = null
+    }
+
+    val playCounts = remember(section, currentId) { store.loadPlayCounts() }
+
+    val groups = remember(songs, section) {
+        val kind = section.groupKind()
+        if (kind == null) emptyList()
+        else groupSongs(songs.map { GroupInfo(it.id, it.album, it.albumId, it.artist, it.folder, it.track) }, kind)
+    }
+    val currentGroup = groups.firstOrNull { it.key == openGroup }
+    // Searching the list of groups matches their names and the songs inside them.
+    val visibleGroups = if (query.isBlank()) groups else groups.filter { group ->
+        group.name.contains(query, ignoreCase = true) || group.songIds.any { id ->
+            songsById[id]?.let {
+                it.title.contains(query, ignoreCase = true) || it.artist.contains(query, ignoreCase = true)
+            } == true
+        }
+    }
 
     val visibleSongs = remember(
-        songs, section, query, favourites, history, openPlaylist, playlists, playlistSorts, addedTimes
+        songs, section, query, favourites, history, openPlaylist, playlists, playlistSorts, addedTimes,
+        playCounts, currentGroup
     ) {
         val base = when (section) {
             Section.ALL -> songs
             Section.FAVOURITES -> songs.filter { it.id in favourites }
             Section.RECENT -> history.mapNotNull { songsById[it] }
+            Section.MOST_PLAYED -> songs.filter { (playCounts[it.id] ?: 0) > 0 }
+                .sortedByDescending { playCounts[it.id] }
+                .take(50)
+            Section.ALBUMS, Section.ARTISTS, Section.FOLDERS ->
+                currentGroup?.songIds?.mapNotNull { songsById[it] } ?: emptyList()
             Section.PLAYLISTS -> openPlaylist
                 ?.let { name ->
                     sortPlaylistSongs(
@@ -342,7 +455,9 @@ fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0)
                 ?: emptyList()
             Section.CONVERT -> songs.filter { it.format != "MP3" }
         }
-        if (query.isBlank()) base else base.filter {
+        // Inside a group that was found by its name, show all of its songs.
+        val groupNameMatches = currentGroup?.name?.contains(query, ignoreCase = true) == true
+        if (query.isBlank() || groupNameMatches) base else base.filter {
             it.title.contains(query, ignoreCase = true) ||
                 it.artist.contains(query, ignoreCase = true) ||
                 it.album.contains(query, ignoreCase = true)
@@ -478,6 +593,7 @@ fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0)
                         onClick = {
                             section = s
                             openPlaylist = null
+                            openGroup = null
                         },
                         label = { Text(s.label) }
                     )
@@ -549,6 +665,15 @@ fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0)
                         onCreate = { newPlaylistRequest = NewPlaylistRequest(null) }
                     )
 
+                    section.groupKind() != null && currentGroup == null -> if (visibleGroups.isEmpty()) {
+                        InfoCard(
+                            title = emptyTitle(section, query, songs.isEmpty()),
+                            message = emptyMessage(section, query, songs.isEmpty())
+                        )
+                    } else {
+                        LibraryGroupList(groups = visibleGroups, songsById = songsById, onOpen = { openGroup = it })
+                    }
+
                     else -> Column {
                         val playlistName = openPlaylist
                         if (section == Section.PLAYLISTS && playlistName != null) {
@@ -589,6 +714,33 @@ fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0)
                                     Icon(
                                         Icons.Default.PlayArrow,
                                         contentDescription = "Play playlist",
+                                        tint = Sonora.colors.accent
+                                    )
+                                }
+                            }
+                        } else if (currentGroup != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { openGroup = null }) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Back",
+                                        tint = Sonora.colors.text
+                                    )
+                                }
+                                Text(
+                                    currentGroup.name,
+                                    color = Sonora.colors.text,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { visibleSongs.firstOrNull()?.let { playFrom(visibleSongs, it) } }
+                                ) {
+                                    Icon(
+                                        Icons.Default.PlayArrow,
+                                        contentDescription = "Play all",
                                         tint = Sonora.colors.accent
                                     )
                                 }
@@ -670,7 +822,12 @@ fun MusicPlayerApp(connection: PlayerConnection, openNowPlayingRequest: Int = 0)
                 EqualizerSheet(connection = connection, onDismiss = { showEqualizer = false })
             }
             if (showSettings) {
-                SettingsSheet(onDismiss = { showSettings = false })
+                SettingsSheet(
+                    onDismiss = { showSettings = false },
+                    onExport = { exportBackup.launch("sonora-backup.json") },
+                    onImport = { importBackup.launch(arrayOf("*/*")) },
+                    canBackUp = permissionGranted
+                )
             }
 
             Spacer(Modifier.height(8.dp))
@@ -811,6 +968,7 @@ private fun emptyTitle(section: Section, query: String, libraryEmpty: Boolean): 
     query.isNotBlank() -> "No matches"
     section == Section.FAVOURITES -> "No favourites yet"
     section == Section.RECENT -> "Nothing played yet"
+    section == Section.MOST_PLAYED -> "Nothing counted yet"
     section == Section.PLAYLISTS -> "This playlist is empty"
     libraryEmpty -> "No music found yet"
     else -> "Nothing here"
@@ -820,6 +978,7 @@ private fun emptyMessage(section: Section, query: String, libraryEmpty: Boolean)
     query.isNotBlank() -> "Try a different search."
     section == Section.FAVOURITES -> "Tap the heart on a song to add it here."
     section == Section.RECENT -> "Songs you play will show up here."
+    section == Section.MOST_PLAYED -> "A song counts after you listen to 30 seconds of it, or half if it is shorter."
     section == Section.PLAYLISTS -> "Use the ⋮ menu on a song and choose Add to playlist."
     libraryEmpty -> "Add audio files to your device, then refresh."
     else -> ""

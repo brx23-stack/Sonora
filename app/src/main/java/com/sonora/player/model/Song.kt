@@ -12,7 +12,11 @@ data class Song(
     val durationMs: Long,
     val uri: Uri,
     /** File name including extension, e.g. "voice note.opus". */
-    val displayName: String
+    val displayName: String,
+    /** Full path of the folder holding the file. Empty if unknown. */
+    val folder: String = "",
+    /** Track number on the album, or 0. */
+    val track: Int = 0
 ) {
     /** Upper-case file extension such as MP3, M4A, OPUS. Empty if unknown. */
     val format: String
