@@ -165,7 +165,7 @@ async function handle(request) {
 
 function thumbar(playing) {
   if (process.platform !== 'win32' || !win) return;
-  const icon = (n) => nativeImage.createFromPath(path.join(__dirname, 'build', n + '.png'));
+  const icon = (n) => nativeImage.createFromPath(path.join(__dirname, 'assets', n + '.png'));
   const send = (c) => () => win.webContents.send('command', c);
   win.setThumbarButtons([
     { tooltip: 'Previous', icon: icon('previous'), click: send('previous') },
@@ -178,7 +178,7 @@ function createWindow() {
   Menu.setApplicationMenu(null);
   win = new BrowserWindow({
     width: 1100, height: 760, minWidth: 720, minHeight: 520, backgroundColor: '#121212', title: 'Sonora',
-    icon: path.join(__dirname, 'build', 'icon.png'),
+    icon: path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

@@ -19,7 +19,7 @@
       "main.js",
       "preload.js",
       "renderer/**",
-      "build/*.png"
+      "assets/*.png"
     ],
     "asarUnpack": [
       "node_modules/ffmpeg-static/**"
@@ -40,7 +40,7 @@
       }
     ],
     "win": {
-      "icon": "build/icon.ico",
+      "icon": "assets/icon.ico",
       "target": [
         "portable",
         "nsis"
