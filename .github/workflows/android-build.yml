@@ -39,10 +39,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: rustup default stable
       - run: npm ci
       - run: npm test
       - run: npm run dist
       - name: Add the Windows app to the release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload latest dist/Sonora-portable.exe dist/Sonora-Setup.exe --clobber
+        run: |
+          cp src-tauri/target/release/Sonora.exe Sonora-portable.exe
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe Sonora-Setup.exe
+          gh release upload latest Sonora-portable.exe Sonora-Setup.exe --clobber
