@@ -77,3 +77,13 @@ dialog input[type=text] { width: 100%; }
 dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 dialog small { color: var(--muted); }
 @media (max-width: 900px) { #nowPlaying { grid-template-columns: 1fr; overflow-y: auto; } .lyrics { min-height: 260px; } #volume { display: none; } }
+
+.row { user-select: none; }
+.row.dragging { opacity: .5; }
+.downloads .form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.downloads .link { flex: 1; min-width: 220px; }
+.downloads label { display: inline-flex; gap: 6px; align-items: center; }
+.job { display: flex; gap: 10px; align-items: center; background: var(--card); border-radius: 12px; padding: 10px; margin-bottom: 6px; }
+.job .words { flex: 1; min-width: 0; }
+.job.failed .sub { color: #e5484d; white-space: normal; }
+.job progress { width: 100%; height: 6px; accent-color: var(--accent); }

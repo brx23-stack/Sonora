@@ -1,0 +1,168 @@
+'use strict';
+
+// The Download tab, and setting up the helper programs. Uses the helpers in app.js.
+
+const jobs = new Map();
+let nextJob = 1, panel = null, setupText = null;
+
+const SIZES = { converter: 'about 90 MB', downloader: 'about 160 MB' };
+
+/** Asks before fetching anything. Resolves to true when the programs are ready. */
+async function ensureTools(downloader) {
+  const status = await window.sonora.toolsStatus();
+  if (downloader ? status.downloader : status.converter) return true;
+  const what = downloader
+    ? 'Downloading needs yt-dlp, FFmpeg and the Deno JavaScript engine.'
+    : 'Converting needs FFmpeg.';
+  return new Promise((resolve) => {
+    const dialog = $('dialog');
+    let busy = false;
+    const finish = (ok) => { busy = false; setupText = null; dialog.onclose = dialog.oncancel = null; closeDialog(); resolve(ok); };
+    const start = async () => {
+      busy = true;
+      setupText = el('p', { textContent: 'Starting…' });
+      showDialog('Setting up', setupText, el('small', { textContent: 'Keep Sonora open until this finishes.' }));
+      try {
+        await window.sonora.toolsInstall(downloader);
+        finish(true);
+      } catch (error) {
+        setupText = null;
+        busy = false;
+        showDialog('Setup failed', el('p', { textContent: String(error) }),
+          el('div', { className: 'actions' }, button('Close', () => finish(false)), button('Try again', start, { className: 'primary' })));
+      }
+    };
+    showDialog('One-time download',
+      el('p', { textContent: `${what} They are fetched from their official GitHub releases (${SIZES[downloader ? 'downloader' : 'converter']}) and kept for next time.` }),
+      el('div', { className: 'actions' }, button('Not now', () => finish(false)), button('Download', start, { className: 'primary' })));
+    dialog.oncancel = (e) => { if (busy) e.preventDefault(); };
+    dialog.onclose = () => { if (!busy) finish(false); };
+  });
+}
+
+async function updateYtdlp() {
+  toast('Updating yt-dlp…');
+  try {
+    await window.sonora.ytdlpUpdate();
+    toast('yt-dlp is up to date');
+  } catch (error) {
+    toast(String(error));
+  }
+  refreshVersion();
+}
+
+/**
+ * Looks for a newer yt-dlp: updates it if the user chose that, otherwise asks.
+ * Finishes once any question has been answered, so a download can wait for it.
+ */
+async function checkForUpdate(asked = false) {
+  const today = new Date().toDateString();
+  if (!asked && data.lastUpdateCheck === today) return;
+  const status = await window.sonora.toolsStatus();
+  if (!status.downloader) return;
+  let latest;
+  try { latest = await window.sonora.ytdlpCheck(); } catch { if (asked) toast("Couldn't check. Are you online?"); return; }
+  data.lastUpdateCheck = today;
+  save();
+  if (!latest) { if (asked) toast('yt-dlp is already the newest version'); return; }
+  if (data.settings.autoUpdate) return updateYtdlp();
+  const dialog = $('dialog');
+  if (dialog.open) return toast(`yt-dlp ${latest} is available (Download tab)`);
+  await new Promise((resolve) => {
+    let updating = false;
+    dialog.addEventListener('close', () => { if (!updating) resolve(); }, { once: true });
+    showDialog('Update yt-dlp?',
+      el('p', { textContent: `Version ${latest} is available. Updating keeps downloads working when sites change. Sonora itself isn't changed.` }),
+      el('div', { className: 'actions' }, button('Not now', closeDialog),
+        button('Update', () => { updating = true; closeDialog(); updateYtdlp().then(resolve); }, { className: 'primary' })));
+  });
+}
+
+async function refreshVersion() {
+  if (!panel) return;
+  const status = await window.sonora.toolsStatus();
+  panel.querySelector('.version').textContent = status.version ? `yt-dlp ${status.version}` : 'yt-dlp is not set up yet';
+}
+
+async function startDownload(request) {
+  if (!await ensureTools(true)) return;
+  await checkForUpdate();
+  refreshVersion();
+  const id = nextJob++;
+  const job = { id, request, node: el('div', { className: 'job' }), state: 'running', percent: 0, speed: '', files: [], message: '' };
+  jobs.set(id, job);
+  panel.querySelector('.jobs').prepend(job.node);
+  drawJob(job);
+  await window.sonora.download({ id, ...request });
+}
+
+function drawJob(job) {
+  const running = job.state === 'running';
+  const status = {
+    running: `${Math.round(job.percent)}% ${job.speed}`,
+    done: `Saved ${job.files.length === 1 ? baseOf(job.files[0]) : job.files.length + ' files'}`,
+    failed: job.message,
+    cancelled: 'Cancelled',
+  }[job.state];
+  const again = () => { job.node.remove(); jobs.delete(job.id); startDownload(job.request); };
+  job.node.className = 'job ' + job.state;
+  job.node.replaceChildren(...[
+    el('div', { className: 'words' },
+      el('span', { className: 'title', textContent: job.request.url }),
+      el('span', { className: 'sub', textContent: job.state === 'done' && job.message ? `${status}. ${job.message}` : status }),
+      running ? el('progress', { max: 100, value: job.percent }) : null),
+    running ? button('Cancel', () => window.sonora.cancelDownload(job.id)) : null,
+    job.state === 'failed' || job.state === 'cancelled' || (job.state === 'done' && job.message) ? button('Retry', again) : null,
+    job.files.length ? button('Show in folder', () => window.sonora.showInFolder(job.files[0])) : null,
+  ].filter(Boolean));
+}
+
+const baseOf = (path) => path.split(/[\\/]/).pop();
+
+async function downloadEvent(event) {
+  const job = jobs.get(event.id);
+  if (!job) return;
+  Object.assign(job, event);
+  drawJob(job);
+  if (job.state === 'done' && job.request.kind === 'audio') {
+    keepFiles(await window.sonora.addPaths(job.files));
+    if (tab !== 'download') render();
+    toast('Added to your library');
+  }
+}
+
+/** Built once, so what has been typed stays while you look at other tabs. */
+function downloadPanel() {
+  if (panel) return panel;
+  const url = el('input', { type: 'text', className: 'link', placeholder: 'Paste a link (https://…)', ariaLabel: 'Link to download' });
+  const kind = el('select', { ariaLabel: 'Audio or video' },
+    el('option', { value: 'audio', textContent: 'Audio (MP3)' }), el('option', { value: 'video', textContent: 'Video (MP4)' }));
+  const height = el('select', { ariaLabel: 'Video quality' },
+    ...[[0, 'Best'], [2160, '4K'], [1080, '1080p'], [720, '720p'], [480, '480p']].map(([value, textContent]) => el('option', { value, textContent })));
+  const playlist = el('input', { type: 'checkbox' });
+  kind.value = data.settings.downloadKind;
+  height.value = String(data.settings.downloadHeight);
+  height.hidden = kind.value !== 'video';
+  kind.onchange = () => { data.settings.downloadKind = kind.value; height.hidden = kind.value !== 'video'; save(); };
+  height.onchange = () => { data.settings.downloadHeight = Number(height.value); save(); };
+  const start = () => {
+    const link = url.value.trim();
+    if (!/^https?:\/\/\S+$/.test(link)) return toast('Paste a link that starts with http:// or https://');
+    url.value = '';
+    startDownload({ url: link, kind: kind.value, height: Number(height.value), playlist: playlist.checked });
+  };
+  url.onkeydown = (e) => { if (e.key === 'Enter') start(); };
+  panel = el('div', { className: 'downloads' },
+    el('div', { className: 'form' }, url, kind, height, button('Download', start, { className: 'primary' })),
+    el('label', {}, playlist, el('span', { textContent: ' Get the whole playlist' })),
+    el('p', { className: 'sub', textContent: 'Audio goes to Music\\Sonora and video to Videos\\Sonora. Only download what you are allowed to save.' }),
+    el('div', { className: 'jobs' }),
+    el('div', { className: 'form' }, el('span', { className: 'sub version' }), button('Check for yt-dlp update', () => checkForUpdate(true))));
+  setTimeout(refreshVersion);
+  return panel;
+}
+
+function wireDownloads() {
+  window.sonora.onDownload(downloadEvent);
+  window.sonora.onSetup(({ name, percent }) => { if (setupText) setupText.textContent = `Downloading ${name}… ${percent}%`; });
+}

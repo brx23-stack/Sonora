@@ -48,7 +48,9 @@ class Player {
   // The 8D effect runs in its own audio thread; playback works without it if it can't load.
   async init() {
     try {
-      await this.ctx.audioWorklet.addModule('eightd-worklet.js');
+      // Loaded as a blob: worklets don't reliably load straight from the app's own address on every WebView2.
+      const source = await (await fetch('eightd-worklet.js')).blob();
+      await this.ctx.audioWorklet.addModule(URL.createObjectURL(source));
       this.eightD = new AudioWorkletNode(this.ctx, 'eightd', { outputChannelCount: [2] });
       this.effectsOut.disconnect();
       this.effectsOut.connect(this.eightD);
@@ -103,7 +105,7 @@ class Player {
   load(deck, path, at = 0) {
     deck.path = path;
     deck.replay.gain.value = this.volumeFor(path);
-    deck.audio.src = 'app://sonora/media?p=' + encodeURIComponent(path);
+    deck.audio.src = '/media?p=' + encodeURIComponent(path);
     deck.audio.playbackRate = this.settings.speed;
     if (at > 0) deck.audio.currentTime = at;
   }

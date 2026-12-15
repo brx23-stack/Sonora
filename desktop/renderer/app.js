@@ -8,9 +8,9 @@ const el = (tag, props = {}, ...children) => {
 };
 const button = (text, onclick, props = {}) => el('button', { textContent: text, onclick: (e) => { e.stopPropagation(); onclick(e); }, ...props });
 const NO_COVER = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#1db954" d="M12 5v8a3 3 0 1 0 1 2V8h3V5z"/></svg>');
-const mediaUrl = (path) => 'app://sonora/art?p=' + encodeURIComponent(path);
+const mediaUrl = (path) => '/art?p=' + encodeURIComponent(path);
 
-const TABS = [['all', 'All'], ['favourites', 'Favourites'], ['recent', 'Recent'], ['most', 'Most played'], ['albums', 'Albums'], ['artists', 'Artists'], ['folders', 'Folders'], ['playlists', 'Playlists'], ['convert', 'Convert']];
+const TABS = [['all', 'All'], ['favourites', 'Favourites'], ['recent', 'Recent'], ['most', 'Most played'], ['albums', 'Albums'], ['artists', 'Artists'], ['folders', 'Folders'], ['playlists', 'Playlists'], ['download', 'Download'], ['convert', 'Convert']];
 const GROUPS = { albums: 'album', artists: 'artist', folders: 'folder' };
 const SORTS = { CUSTOM: 'Custom order', NAME: 'Name (A–Z)', DATE: 'Recently added' };
 const PRESETS = { Flat: [0, 0, 0, 0, 0], Rock: [5, 3, -1, 3, 5], Pop: [-1, 2, 4, 2, -1], Jazz: [4, 2, -2, 2, 5], Classical: [4, 3, 0, 3, 4], Vocal: [-3, 0, 4, 3, 0] };
@@ -31,7 +31,6 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => window.sonora.save(snapshot()), 400);
 }
-window.addEventListener('beforeunload', () => { if (data && !loading) window.sonora.saveNow(snapshot()); });
 setInterval(() => { if (player?.playing) save(); }, 5000);
 
 function toast(message) {
@@ -195,23 +194,45 @@ const lazy = new IntersectionObserver((entries) => {
 });
 
 function cover(path, className = '') {
-  const img = el('img', { alt: '', className: 'art ' + className });
+  const img = el('img', { alt: '', draggable: false, className: 'art ' + className });
   img.onerror = () => { img.onerror = null; img.src = NO_COVER; };
   if (path) { img.dataset.src = mediaUrl(path); lazy.observe(img); }
   return img;
 }
 
-function dragRow(row, index, move) {
-  row.draggable = true;
-  row.ondragstart = (e) => e.dataTransfer.setData('application/x-row', String(index));
-  row.ondragover = (e) => { e.preventDefault(); row.classList.add('over'); };
-  row.ondragleave = () => row.classList.remove('over');
-  row.ondrop = (e) => {
-    const from = e.dataTransfer.getData('application/x-row');
-    if (from === '') return;
-    e.preventDefault();
-    e.stopPropagation();
-    move(Number(from), index);
+// Rows are dragged with the pointer: the window keeps file drops for itself, so HTML drag and drop isn't available.
+function dragRow(node, index, move) {
+  node.dataset.drag = index;
+  node.onpointerdown = (down) => {
+    if (down.button !== 0 || down.target.closest('button')) return;
+    let moved = false, over = null;
+    const stopClick = (e) => { e.stopPropagation(); e.preventDefault(); };
+    const track = (e) => {
+      if (!moved && Math.abs(e.clientY - down.clientY) < 6) return;
+      moved = true;
+      node.classList.add('dragging');
+      const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-drag]');
+      const next = hit && hit.parentElement === node.parentElement ? hit : null;
+      if (next === over) return;
+      over?.classList.remove('over');
+      over = next;
+      over?.classList.add('over');
+    };
+    const end = (e) => {
+      removeEventListener('pointermove', track);
+      removeEventListener('pointerup', end);
+      removeEventListener('pointercancel', end);
+      node.classList.remove('dragging');
+      over?.classList.remove('over');
+      if (!moved) return;
+      // The click that follows a drag must not play the song.
+      addEventListener('click', stopClick, { capture: true, once: true });
+      setTimeout(() => removeEventListener('click', stopClick, true));
+      if (e.type === 'pointerup' && over && over !== node) move(index, Number(over.dataset.drag));
+    };
+    addEventListener('pointermove', track);
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
   };
 }
 
@@ -337,6 +358,9 @@ function render() {
         return node;
       }) : [empty('No playlists yet. Create one, then add songs from the ⋮ menu.')];
     }
+  } else if (tab === 'download') {
+    title('Download from a link');
+    rows = [downloadPanel];
   } else if (tab === 'convert') {
     const rate = el('select', { onchange: () => { data.settings.bitrate = Number(rate.value); save(); } },
       ...[128, 192, 256, 320].map((v) => el('option', { value: v, textContent: v + ' kbps', selected: data.settings.bitrate === v })));
@@ -345,11 +369,13 @@ function render() {
     rows = list.length ? list.map((s) => () => row(s.title, s.path.split('.').pop().toUpperCase() + ' • ' + s.artist, () => {}, cover(s.path),
       button('Convert', async (e) => {
         const b = e.target;
+        if (!await ensureTools(false)) return;
         b.disabled = true;
         b.textContent = 'Converting…';
         const result = await window.sonora.convert(s.path, data.settings.bitrate);
-        b.textContent = result.ok ? 'Done ✓' : 'Failed';
-        toast(result.ok ? `Saved to ${result.folder}` : "Couldn't convert that file");
+        b.textContent = result ? 'Done ✓' : 'Failed';
+        toast(result ? `Saved to ${result.folder}` : "Couldn't convert that file");
+        if (result) keepFiles(await window.sonora.addPaths([result.path]));
       }))) : [empty('Nothing to convert.')];
   } else {
     const list = visibleSongs();
@@ -578,6 +604,19 @@ function settings() {
           toast("Couldn't read that backup");
         }
       })),
+    el('h4', { textContent: 'Downloader' }),
+    check('Update yt-dlp automatically', 'autoUpdate'),
+    el('small', { textContent: 'When this is off, Sonora asks before updating. It looks once a day, and only after you have set up downloads.' }),
+
+    el('h4', { textContent: 'About' }),
+    el('small', { textContent: `Sonora ${window.sonora.version} • Made by brx23-stack` }),
+    el('div', { className: 'line' },
+      button('View on GitHub', () => window.sonora.openLink('repo')),
+      button('Share Sonora', async () => {
+        await navigator.clipboard.writeText('https://github.com/brx23-stack/Sonora/releases/tag/latest');
+        toast('Download link copied');
+      }),
+      button('@brx23-stack', () => window.sonora.openLink('profile'))),
     el('div', { className: 'actions' }, button('Close', closeDialog, { className: 'primary' })));
 }
 
@@ -653,12 +692,9 @@ function wire() {
     else if (e.key === 'Escape') { $('nowPlaying').hidden = true; $('queue').hidden = true; }
   });
 
-  // Drop files or folders' songs onto the window to add them.
-  addEventListener('dragover', (e) => e.preventDefault());
-  addEventListener('drop', async (e) => {
-    e.preventDefault();
-    if (!e.dataTransfer.files.length) return;
-    const list = await window.sonora.dropped(e.dataTransfer.files);
+  // Drop files or folders onto the window to add their songs.
+  window.sonora.onDropped(async (paths) => {
+    const list = await window.sonora.addPaths(paths);
     if (!list.length) return toast('No audio files there');
     keepFiles(list);
     if (openPlaylist) addToPlaylist(openPlaylist, list.map((s) => s.path));
@@ -688,6 +724,11 @@ async function start() {
   await player.init();
   window.sonora.onCommand(command);
   window.sonora.onOpen(openSongs);
+  // Save where the music was before the window closes.
+  window.sonora.onClosing(async () => {
+    try { if (!loading) await window.sonora.save(snapshot()); } finally { window.sonora.quit(); }
+  });
+  wireDownloads();
   const resume = data.resume;
   await reload();
   const opened = await window.sonora.ready();
@@ -695,6 +736,7 @@ async function start() {
   else player.restore(resume);
   render();
   requestAnimationFrame(draw);
+  checkForUpdate();
 }
 
 start();

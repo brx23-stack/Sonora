@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.sonora.player.download.LinkDownloader
 import com.sonora.player.playback.PlaybackSettings
 import kotlin.math.roundToInt
 
@@ -278,6 +279,30 @@ internal fun SettingsSheet(
                 Button(onClick = onExport, enabled = canBackUp) { Text("Back up") }
                 OutlinedButton(onClick = onImport, enabled = canBackUp) { Text("Restore") }
             }
+
+            // Downloader.
+            Spacer(Modifier.height(24.dp))
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Update yt-dlp automatically", color = Sonora.colors.text, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "When off, Sonora asks before updating. It looks once a day, and only after you have downloaded something.",
+                        color = Sonora.colors.textSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Switch(
+                    checked = LinkDownloader.autoUpdate,
+                    onCheckedChange = { LinkDownloader.setAutoUpdate(context, it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Sonora.colors.onAccent,
+                        checkedTrackColor = Sonora.colors.accentFill
+                    ),
+                    modifier = Modifier.semantics { contentDescription = "Update yt-dlp automatically on or off" }
+                )
+            }
+
+            AboutSection()
         }
     }
 }

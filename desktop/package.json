@@ -1,67 +1,15 @@
 {
   "name": "sonora-desktop",
-  "productName": "Sonora",
-  "version": "0.12.0",
+  "version": "0.14.0",
   "description": "Offline local music player",
-  "author": "Sonora",
-  "license": "UNLICENSED",
+  "license": "GPL-3.0-only",
   "private": true,
-  "main": "main.js",
   "scripts": {
-    "start": "electron .",
+    "start": "tauri dev",
     "test": "node --test test/logic.test.js",
-    "dist": "electron-builder --win --publish never"
-  },
-  "build": {
-    "appId": "com.sonora.player",
-    "productName": "Sonora",
-    "files": [
-      "main.js",
-      "preload.js",
-      "renderer/**",
-      "assets/*.png"
-    ],
-    "asarUnpack": [
-      "node_modules/ffmpeg-static/**"
-    ],
-    "fileAssociations": [
-      {
-        "ext": [
-          "mp3",
-          "m4a",
-          "aac",
-          "flac",
-          "wav",
-          "ogg",
-          "opus"
-        ],
-        "name": "Audio file",
-        "role": "Viewer"
-      }
-    ],
-    "win": {
-      "icon": "assets/icon.ico",
-      "target": [
-        "portable",
-        "nsis"
-      ],
-      "signAndEditExecutable": false
-    },
-    "portable": {
-      "artifactName": "Sonora-portable.exe"
-    },
-    "nsis": {
-      "artifactName": "Sonora-Setup.exe",
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true
-    }
-  },
-  "dependencies": {
-    "ffmpeg-static": "^5.3.0",
-    "music-metadata": "^10.9.1"
+    "dist": "tauri build"
   },
   "devDependencies": {
-    "electron": "^33.4.11",
-    "electron-builder": "^25.1.8"
+    "@tauri-apps/cli": "^2"
   }
 }

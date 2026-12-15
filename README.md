@@ -45,16 +45,29 @@ An Android-first, offline-capable local music player starter project. The projec
 - **Better home screen widget**: cover art, a background colour taken from the cover, shortcuts to Favourites,
   playlists, Most played and Recent, and a preview in the widget list. Make it shorter to hide the shortcuts.
 
+## New in 0.14.0
+- **Download from a link** (Download tab): paste or share a link and save it as MP3 or MP4, using yt-dlp.
+  Sonora asks before updating yt-dlp, or does it itself if you turn that on in Settings. Downloads that come out
+  empty (0 seconds) are reported as failed. DRM-protected services can't be downloaded. Only save what you are allowed to.
+- **About** in Settings: GitHub page and a button to share the app
+- **Windows app rebuilt in Rust** (Tauri): much smaller. Playlists carry over
+
 ## Windows app
-The `desktop` folder is a Windows version (Electron). The GitHub build adds `Sonora-portable.exe` and
-`Sonora-Setup.exe` to the same release as the APK. To run it from source: `cd desktop`, `npm ci`, `npm start`.
+The `desktop` folder is the Windows version: the screens are HTML, CSS and JavaScript (`renderer`), and everything
+behind them is Rust (`src-tauri`). The GitHub build adds `Sonora-portable.exe` and `Sonora-Setup.exe` to the same
+release as the APK. It needs Microsoft's WebView2, which Windows 10 and 11 normally have.
+FFmpeg (for converting) and yt-dlp and Deno (for downloading) are fetched from their official releases the first
+time you use those features, after asking. To run from source: install Rust, then `cd desktop`, `npm ci`, `npm start`.
 Playlist backups move between the phone and the computer (music files do not).
+
+## Licence
+GPL-3.0 (see `LICENSE`). The Android app includes [youtubedl-android](https://github.com/yausername/youtubedl-android),
+which is GPL-3.0.
 
 ## Planned next
 1. More playback-engine options
 2. Room-backed storage if playlists grow large
 3. Spotify playlist/account companion integration (subject to Spotify API eligibility and playback restrictions)
-4. Desktop edition using shared domain logic and a desktop-specific playback layer
 
 ## Build
 1. Install Android Studio with a compatible Android SDK.
@@ -69,7 +82,9 @@ The project uses Android Gradle Plugin 8.9.2 and Kotlin 2.0.21. Android Studio m
 The app requests access to audio files so it can list and play music stored on the device. It does not upload local music.
 
 ## Privacy
-Sonora works offline. The only network access is the optional lyrics lookup, which sends the cleaned song title to lrclib.net when you tap **Find lyrics online**.
+Your music stays on your device. Sonora goes online only when you ask it to: looking up lyrics (the song title is
+sent to lrclib.net), downloading from a link you paste, and, once you have used downloads, a daily check on GitHub
+for a newer yt-dlp. The Windows app also fetches its helper programs from GitHub when you agree.
 
 ## Updating without losing data
 Builds are signed with the fixed debug key in `app/debug.keystore`, so a new APK installs over the old one as an update and keeps playlists and favourites. (It is a debug key, so don't use it for the Play Store.)

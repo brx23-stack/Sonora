@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import com.sonora.player.download.DownloadRules
 import com.sonora.player.playback.PlaybackSettings
 import com.sonora.player.playback.PlayerConnection
 import com.sonora.player.ui.MusicPlayerApp
@@ -25,6 +26,9 @@ class MainActivity : ComponentActivity() {
 
     // A file another app asked Sonora to play, until the UI has picked it up.
     private val openFile = mutableStateOf<Uri?>(null)
+
+    // A link another app shared with Sonora.
+    private val openLink = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,7 +49,9 @@ class MainActivity : ComponentActivity() {
                     connection,
                     openNowPlayingRequest = openNowPlaying.intValue,
                     openFile = openFile.value,
-                    onFileOpened = { openFile.value = null }
+                    onFileOpened = { openFile.value = null },
+                    openLink = openLink.value,
+                    onLinkOpened = { openLink.value = null }
                 )
             }
         }
@@ -62,6 +68,9 @@ class MainActivity : ComponentActivity() {
         // Reopening from Recents replays the old intent; don't restart that file.
         val fromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (intent?.action == Intent.ACTION_VIEW && !fromHistory) openFile.value = intent.data
+        if (intent?.action == Intent.ACTION_SEND && !fromHistory) {
+            openLink.value = DownloadRules.findLink(intent.getStringExtra(Intent.EXTRA_TEXT))
+        }
         if (intent?.getBooleanExtra(EXTRA_OPEN_NOW_PLAYING, false) == true) {
             openNowPlaying.intValue++
         }

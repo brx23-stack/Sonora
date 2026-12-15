@@ -134,6 +134,7 @@ import com.sonora.player.data.PlaylistBackup
 import com.sonora.player.data.SortMode
 import com.sonora.player.data.groupSongs
 import com.sonora.player.data.UserLibraryStore
+import com.sonora.player.download.LinkDownloader
 import com.sonora.player.library.FileImporter
 import com.sonora.player.library.LocalMusicRepository
 import com.sonora.player.model.Song
@@ -159,6 +160,7 @@ private enum class Section(val label: String) {
     ARTISTS("Artists"),
     FOLDERS("Folders"),
     PLAYLISTS("Playlists"),
+    DOWNLOAD("Download"),
     CONVERT("Convert")
 }
 
@@ -176,7 +178,9 @@ fun MusicPlayerApp(
     connection: PlayerConnection,
     openNowPlayingRequest: Int = 0,
     openFile: Uri? = null,
-    onFileOpened: () -> Unit = {}
+    onFileOpened: () -> Unit = {},
+    openLink: String? = null,
+    onLinkOpened: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -229,6 +233,24 @@ fun MusicPlayerApp(
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
     var selectedForConvert by remember { mutableStateOf(emptySet<Long>()) }
+    var downloadLink by rememberSaveable { mutableStateOf("") }
+
+    // A link shared to Sonora is filled in, and waits for the user to press Download.
+    LaunchedEffect(openLink) {
+        if (openLink != null) {
+            downloadLink = openLink
+            section = Section.DOWNLOAD
+            showNowPlaying = false
+            showSettings = false
+            onLinkOpened()
+        }
+    }
+
+    // Once a day, and only for people who use the downloader.
+    LaunchedEffect(Unit) {
+        LinkDownloader.init(context)
+        if (LinkDownloader.used(context)) LinkDownloader.checkForUpdate(context)
+    }
 
     // "Open with Sonora" from a file manager or chat app.
     LaunchedEffect(openFile) {
@@ -358,7 +380,7 @@ fun MusicPlayerApp(
     }
 
     // Show newly converted files in the library as soon as they are saved.
-    val completedConversions = ConversionManager.completedCount
+    val completedConversions = ConversionManager.completedCount + LinkDownloader.completedCount
     LaunchedEffect(completedConversions) {
         if (completedConversions > 0 && permissionGranted) {
             delay(800)
@@ -454,6 +476,7 @@ fun MusicPlayerApp(
                 }
                 ?: emptyList()
             Section.CONVERT -> songs.filter { it.format != "MP3" }
+            Section.DOWNLOAD -> emptyList()
         }
         // Inside a group that was found by its name, show all of its songs.
         val groupNameMatches = currentGroup?.name?.contains(query, ignoreCase = true) == true
@@ -603,6 +626,11 @@ fun MusicPlayerApp(
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
+                    section == Section.DOWNLOAD -> DownloadScreen(
+                        link = downloadLink,
+                        onLinkChange = { downloadLink = it }
+                    )
+
                     section == Section.CONVERT -> ConvertScreen(
                         songs = visibleSongs,
                         selected = selectedForConvert,
@@ -855,6 +883,8 @@ fun MusicPlayerApp(
     }
 
     // ---- Dialogs ----
+
+    UpdateOfferDialog()
 
     playlistPickerFor?.let { song ->
         AlertDialog(

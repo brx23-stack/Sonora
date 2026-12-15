@@ -163,7 +163,7 @@
       settings: {
         theme: 'system', volume: 1, speed: 1, shuffle: false, repeat: 'off', crossfade: false, crossfadeSeconds: 5,
         replayGain: false, eightD: false, eightDSeconds: 8, eqOn: false, eq: [0, 0, 0, 0, 0], bass: 0,
-        visualizer: 'bars', bitrate: 192,
+        visualizer: 'bars', bitrate: 192, autoUpdate: false, downloadKind: 'audio', downloadHeight: 1080,
       },
       resume: null,
     };

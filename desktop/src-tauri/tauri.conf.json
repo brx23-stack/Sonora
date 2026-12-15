@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Sonora",
+  "version": "0.14.0",
+  "identifier": "com.sonora.player",
+  "mainBinaryName": "Sonora",
+  "build": {},
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "licenseFile": "../../LICENSE",
+    "fileAssociations": [
+      { "ext": ["mp3", "m4a", "aac", "flac", "wav", "ogg", "opus"], "name": "Audio file", "role": "Viewer" }
+    ],
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
+}
