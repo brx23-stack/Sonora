@@ -1,6 +1,6 @@
 {
   "name": "sonora-desktop",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "description": "Offline local music player",
   "license": "GPL-3.0-only",
   "private": true,

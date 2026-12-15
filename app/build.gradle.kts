@@ -12,8 +12,8 @@ android {
         applicationId = "com.sonora.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "0.14.0"
+        versionCode = 20
+        versionName = "0.14.1"
 
         // FFmpeg natives are bundled for 64-bit ARM phones only (keeps the APK smaller).
         ndk {

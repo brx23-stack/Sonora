@@ -1,6 +1,6 @@
 [package]
 name = "sonora"
-version = "0.14.0"
+version = "0.14.1"
 description = "Offline local music player"
 license = "GPL-3.0-only"
 edition = "2021"

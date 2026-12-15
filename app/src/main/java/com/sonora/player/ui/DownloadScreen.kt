@@ -148,7 +148,8 @@ private fun JobCard(job: DownloadJob) {
         Text(
             when (job.status) {
                 DownloadStatus.QUEUED -> "Waiting…"
-                DownloadStatus.RUNNING -> "${(job.progress * 100).toInt()}%"
+                DownloadStatus.RUNNING -> "${(job.progress * 100).toInt()}%" +
+                    if (job.total > 0) " • ${DownloadRules.size(job.downloaded)} of ${DownloadRules.size(job.total)}" else ""
                 DownloadStatus.DONE ->
                     "Saved: ${job.message}" + if (job.partial) ". Some items failed." else ""
                 DownloadStatus.FAILED -> job.message

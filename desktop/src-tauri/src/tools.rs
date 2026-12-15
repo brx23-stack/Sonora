@@ -216,6 +216,9 @@ pub struct Progress {
     pub state: &'static str,
     pub percent: f32,
     pub speed: String,
+    /// Bytes saved so far and the size of the part being fetched (0 when unknown).
+    pub downloaded: u64,
+    pub total: u64,
     pub files: Vec<String>,
     pub message: String,
 }
@@ -256,10 +259,14 @@ pub fn valid_url(url: &str) -> bool {
 pub fn arguments(tools: &Tools, request: &Request, folder: &Path) -> Vec<String> {
     let mut args: Vec<String> = [
         "--ignore-config", "--encoding", "utf-8", "--newline", "--progress",
-        "--progress-template", "download:SONORA|%(progress._percent_str)s|%(progress._speed_str)s",
+        "--progress-template", "download:SONORA|%(progress._percent_str)s|%(progress._speed_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s",
         "--print", "after_move:SONORAFILE|%(filepath)s",
         // An incomplete download is a failure, not a short file.
-        "--abort-on-unavailable-fragments", "--retries", "10", "--fragment-retries", "10",
+        "--abort-on-unavailable-fragments",
+        // Switching between Wi-Fi and mobile data breaks the connection for a moment: wait and carry on
+        // from the part file instead of giving up.
+        "--retries", "30", "--fragment-retries", "30", "--socket-timeout", "20",
+        "--retry-sleep", "http:exp=1:30", "--retry-sleep", "fragment:exp=1:30", "--continue",
         "--windows-filenames", "--no-overwrites", "--embed-metadata",
     ].iter().map(|s| s.to_string()).collect();
     args.push("--ffmpeg-location".into());
@@ -352,6 +359,10 @@ pub fn download(tools: &Tools, jobs: &Jobs, request: Request, folder: &Path, rep
             if let Some(Ok(percent)) = parts.next().map(|p| p.trim().trim_end_matches('%').parse::<f32>()) {
                 state.percent = percent;
                 state.speed = parts.next().unwrap_or("").trim().to_string();
+                let mut bytes = || parts.next().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(0.0) as u64;
+                state.downloaded = bytes();
+                let (exact, estimate) = (bytes(), bytes());
+                state.total = if exact > 0 { exact } else { estimate };
                 report(state.clone());
             }
         }

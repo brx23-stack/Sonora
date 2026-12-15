@@ -71,7 +71,13 @@ class DownloadService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(if (LinkDownloader.updating) "Updating yt-dlp" else "Downloading")
-            .setContentText(if (waiting > 0) "$percent% • $waiting waiting" else "$percent%")
+            .setContentText(
+                buildString {
+                    append("$percent%")
+                    if (job != null && job.total > 0) append(" • ${DownloadRules.size(job.downloaded)} of ${DownloadRules.size(job.total)}")
+                    if (waiting > 0) append(" • $waiting waiting")
+                }
+            )
             .setProgress(100, percent, job == null || percent == 0)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

@@ -16,8 +16,14 @@ internal object DownloadRules {
             "--ignore-config" to null,
             // An incomplete download is a failure, not a short file.
             "--abort-on-unavailable-fragments" to null,
-            "--retries" to "10",
-            "--fragment-retries" to "10",
+            // Switching between Wi-Fi and mobile data breaks the connection for a moment: wait and carry on
+            // from the part file instead of giving up.
+            "--retries" to "30",
+            "--fragment-retries" to "30",
+            "--socket-timeout" to "20",
+            "--retry-sleep" to "http:exp=1:30",
+            "--retry-sleep" to "fragment:exp=1:30",
+            "--continue" to null,
             "--embed-metadata" to null,
             (if (playlist) "--yes-playlist" else "--no-playlist") to null
         )
@@ -37,6 +43,29 @@ internal object DownloadRules {
         }
         return list
     }
+
+    private val sizeText = Regex("""\bof\s+~?\s*([\d.]+)\s*([KMGT]?)i?B""")
+
+    /** The size of the part being fetched, from a line such as "[download]  42.3% of ~ 10.50MiB at …". */
+    fun totalBytes(line: String): Long? {
+        val match = sizeText.find(line) ?: return null
+        val number = match.groupValues[1].toDoubleOrNull() ?: return null
+        val power = "KMGT".indexOf(match.groupValues[2]) + 1
+        return (number * Math.pow(1024.0, power.toDouble())).toLong().takeIf { it > 0 }
+    }
+
+    /** 1536 -> "1.5 KB", up to GB. */
+    fun size(bytes: Long): String {
+        val units = listOf("B", "KB", "MB", "GB", "TB")
+        var value = bytes.toDouble()
+        var i = 0
+        while (value >= 1024 && i < units.lastIndex) { value /= 1024; i++ }
+        return if (value >= 100 || i == 0) "${value.toLong()} ${units[i]}" else "%.1f %s".format(java.util.Locale.US, value, units[i])
+    }
+
+    /** The same request always uses the same folder, so a retry finds the half-finished file. */
+    fun folderName(url: String, video: Boolean, maxHeight: Int, playlist: Boolean): String =
+        Integer.toHexString("$url|$video|$maxHeight|$playlist".hashCode())
 
     private val mediaTypes = setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "mp4", "mkv", "webm", "mov")
 

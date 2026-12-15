@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -39,6 +40,10 @@ data class DownloadRequest(val url: String, val video: Boolean, val maxHeight: I
 class DownloadJob(val id: Long, val request: DownloadRequest) {
     var status by mutableStateOf(DownloadStatus.QUEUED)
     var progress by mutableFloatStateOf(0f)
+
+    /** Bytes saved so far and the size of the part being fetched (0 while unknown). */
+    var downloaded by mutableLongStateOf(0L)
+    var total by mutableLongStateOf(0L)
 
     /** Where it was saved, or why it failed. */
     var message by mutableStateOf("")
@@ -228,7 +233,12 @@ object LinkDownloader {
 
     private suspend fun run(context: Context, job: DownloadJob) {
         job.status = DownloadStatus.RUNNING
-        val folder = File(context.cacheDir, "downloads/${job.id}-${System.currentTimeMillis()}")
+        // Kept after a failure, so Retry carries on from where it stopped.
+        val downloads = File(context.cacheDir, "downloads")
+        downloads.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 7 * 86_400_000L }
+            ?.forEach { it.deleteRecursively() }
+        val request0 = job.request
+        val folder = File(downloads, DownloadRules.folderName(request0.url, request0.video, request0.maxHeight, request0.playlist))
         try {
             var error: String? = null
             val saved = withContext(Dispatchers.IO) {
@@ -240,8 +250,12 @@ object LinkDownloader {
                         if (value == null) request.addOption(name) else request.addOption(name, value)
                     }
                 request.addOption("-o", "${folder.absolutePath}/%(title).100B [%(id)s].%(ext)s")
-                val report: (Float, Long, String) -> Unit = { percent, _, _ ->
+                val report: (Float, Long, String) -> Unit = { percent, _, line ->
                     if (percent >= 0) job.progress = percent / 100f
+                    DownloadRules.totalBytes(line)?.let {
+                        job.total = it
+                        if (percent >= 0) job.downloaded = (it * percent / 100f).toLong()
+                    }
                 }
                 // Cancel may have been pressed while the programs were being unpacked.
                 if (job.status == DownloadStatus.CANCELLED) return@withContext emptyList()
@@ -278,7 +292,8 @@ object LinkDownloader {
             job.message = t.message ?: t.javaClass.simpleName
             job.status = DownloadStatus.FAILED
         } finally {
-            withContext(Dispatchers.IO) { folder.deleteRecursively() }
+            // A failed download keeps its part files for the retry.
+            if (job.status != DownloadStatus.FAILED) withContext(Dispatchers.IO) { folder.deleteRecursively() }
         }
     }
 

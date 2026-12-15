@@ -99,7 +99,7 @@ async function startDownload(request) {
 function drawJob(job) {
   const running = job.state === 'running';
   const status = {
-    running: `${Math.round(job.percent)}% ${job.speed}`,
+    running: `${Math.round(job.percent)}%${job.total ? ` • ${size(job.downloaded)} of ${size(job.total)}` : ''} ${job.speed}`,
     done: `Saved ${job.files.length === 1 ? baseOf(job.files[0]) : job.files.length + ' files'}`,
     failed: job.message,
     cancelled: 'Cancelled',
@@ -115,6 +115,14 @@ function drawJob(job) {
     job.state === 'failed' || job.state === 'cancelled' || (job.state === 'done' && job.message) ? button('Retry', again) : null,
     job.files.length ? button('Show in folder', () => window.sonora.showInFolder(job.files[0])) : null,
   ].filter(Boolean));
+}
+
+/** 1536 -> "1.5 KB", up to GB. */
+function size(bytes) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (bytes >= 1024 && i < units.length - 1) { bytes /= 1024; i++; }
+  return `${bytes >= 100 || i === 0 ? Math.round(bytes) : bytes.toFixed(1)} ${units[i]}`;
 }
 
 const baseOf = (path) => path.split(/[\\/]/).pop();

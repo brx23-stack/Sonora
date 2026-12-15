@@ -3042,7 +3042,7 @@ dependencies = [
 
 [[package]]
 name = "sonora"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "lofty",
  "percent-encoding",

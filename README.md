@@ -45,6 +45,9 @@ An Android-first, offline-capable local music player starter project. The projec
 - **Better home screen widget**: cover art, a background colour taken from the cover, shortcuts to Favourites,
   playlists, Most played and Recent, and a preview in the widget list. Make it shorter to hide the shortcuts.
 
+## New in 0.14.1
+- Downloads show how much is done (for example "4 MB of 34 MB") and carry on from where they stopped when the connection changes, for example Wi-Fi to mobile data
+
 ## New in 0.14.0
 - **Download from a link** (Download tab): paste or share a link and save it as MP3 or MP4, using yt-dlp.
   Sonora asks before updating yt-dlp, or does it itself if you turn that on in Settings. Downloads that come out
