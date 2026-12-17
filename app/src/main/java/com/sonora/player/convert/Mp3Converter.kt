@@ -6,10 +6,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import org.bytedeco.ffmpeg.global.avcodec
-import org.bytedeco.ffmpeg.global.avutil
-import org.bytedeco.javacv.FFmpegFrameGrabber
-import org.bytedeco.javacv.FFmpegFrameRecorder
+import android.media.MediaMetadataRetriever
+import com.yausername.ffmpeg.FFmpeg
 import java.io.File
 
 /**
@@ -17,8 +15,6 @@ import java.io.File
  * using the LAME encoder, then saves the result in Music/Sonora.
  */
 object Mp3Converter {
-    private val MP3_SAMPLE_RATES = setOf(48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000)
-
     /** Blocking. Call from a background thread. Returns a human-readable save location. */
     fun convert(
         context: Context,
@@ -47,7 +43,7 @@ object Mp3Converter {
                 ?: error("Could not open the selected file")
             stream.use { ins -> input.outputStream().use { out -> ins.copyTo(out) } }
 
-            transcode(input, output, bitrateKbps, onProgress)
+            transcode(context, input, output, bitrateKbps, onProgress)
             return saveToMusicFolder(context, output, "$baseName.mp3")
         } finally {
             input.delete()
@@ -55,42 +51,58 @@ object Mp3Converter {
         }
     }
 
-    private fun transcode(input: File, output: File, bitrateKbps: Int, onProgress: (Float) -> Unit) {
-        val grabber = FFmpegFrameGrabber(input)
-        var recorder: FFmpegFrameRecorder? = null
+    /**
+     * Runs the FFmpeg that comes with the downloader (one copy for the whole app), so Sonora doesn't
+     * need a second one. `-map_metadata 0` keeps tags; `-vn` drops embedded cover art.
+     */
+    private fun transcode(context: Context, input: File, output: File, bitrateKbps: Int, onProgress: (Float) -> Unit) {
+        val app = context.applicationContext
+        // Unpacks FFmpeg's helper libraries on first use.
+        FFmpeg.getInstance().init(app)
+        val program = File(app.applicationInfo.nativeLibraryDir, "libffmpeg.so")
+        val libraries = File(app.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
+        check(program.isFile) { "The converter is missing from this build" }
+
+        val rate = if (bitrateKbps in setOf(128, 192, 256, 320)) bitrateKbps else 192
+        val builder = ProcessBuilder(
+            program.absolutePath, "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
+            "-i", input.absolutePath, "-vn", "-map_metadata", "0",
+            "-codec:a", "libmp3lame", "-b:a", "${rate}k", output.absolutePath
+        )
+        builder.environment()["LD_LIBRARY_PATH"] = libraries.absolutePath
+        val process = builder.start()
+        process.outputStream.close()
+
+        // FFmpeg's error text is read on its own thread so neither pipe can fill up and stall it.
+        val errors = StringBuilder()
+        val errorReader = Thread { process.errorStream.bufferedReader().forEachLine { errors.appendLine(it) } }
+        errorReader.start()
+        val total = durationMicros(input)
         try {
-            grabber.start()
-            if (grabber.audioChannels <= 0) error("No audio found in this file")
-
-            val channels = if (grabber.audioChannels >= 2) 2 else 1
-            val sampleRate = if (grabber.sampleRate in MP3_SAMPLE_RATES) grabber.sampleRate else 44100
-
-            val rec = FFmpegFrameRecorder(output, channels)
-            recorder = rec
-            rec.format = "mp3"
-            rec.audioCodec = avcodec.AV_CODEC_ID_MP3
-            rec.sampleRate = sampleRate
-            rec.audioBitrate = bitrateKbps * 1000
-            rec.sampleFormat = avutil.AV_SAMPLE_FMT_FLTP
-
-            // Carry over basic tags when the source has them.
-            val tags = grabber.metadata
-            for (key in listOf("title", "artist", "album")) {
-                tags?.get(key)?.let { value -> rec.setMetadata(key, value) }
+            process.inputStream.bufferedReader().forEachLine { line ->
+                val micros = ConversionRules.progressMicros(line)
+                if (micros != null && total > 0) onProgress((micros.toFloat() / total).coerceIn(0f, 1f))
             }
-            rec.start()
-
-            val totalMicros = grabber.lengthInTime.coerceAtLeast(1L)
-            while (true) {
-                val frame = grabber.grabSamples() ?: break
-                rec.record(frame)
-                onProgress((frame.timestamp.toFloat() / totalMicros).coerceIn(0f, 1f))
+            val code = process.waitFor()
+            errorReader.join(2000)
+            if (code != 0 || !output.isFile || output.length() == 0L) {
+                error(ConversionRules.explain(errors.toString()))
             }
-            rec.stop()
-            grabber.stop()
         } finally {
-            runCatching { recorder?.release() }
-            runCatching { grabber.release() }
+            process.destroy()
+        }
+    }
+
+    /** The length of the song, so progress can be shown. 0 when it can't be read. */
+    private fun durationMicros(file: File): Long {
+        val reader = MediaMetadataRetriever()
+        return try {
+            reader.setDataSource(file.absolutePath)
+            (reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) * 1000
+        } catch (e: Exception) {
+            0L
+        } finally {
+            runCatching { reader.release() }
         }
     }
 

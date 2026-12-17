@@ -76,12 +76,7 @@ impl Tools {
         }
         fs::create_dir_all(&self.dir).map_err(text)?;
         if !self.has_converter() {
-            let sums = fetch_text(&format!("{FFMPEG_RELEASE}/checksums.sha256"))?;
-            let zip = self.dir.join("ffmpeg.zip");
-            fetch(&format!("{FFMPEG_RELEASE}/{FFMPEG_ZIP}"), &zip, &checksum(&sums, FFMPEG_ZIP)?, &|p| progress("FFmpeg", p))?;
-            // The programs and their libraries all sit in the zip's bin folder.
-            unzip(&zip, &self.dir.join("ffmpeg"), |name| name.split_once("/bin/").map(|(_, file)| file.to_string()))?;
-            fs::remove_file(zip).ok();
+            self.install_ffmpeg(progress)?;
         }
         if downloader && !self.deno().is_file() {
             // Published as the output of PowerShell's Get-FileHash: "Hash : ABC…".
@@ -96,6 +91,48 @@ impl Tools {
         if downloader && !self.ytdlp().is_file() {
             self.update(progress)?;
         }
+        Ok(())
+    }
+
+    fn ffmpeg_marker(&self) -> PathBuf { self.dir.join("ffmpeg").join(".sha256") }
+
+    /// True when the FFmpeg build on GitHub differs from the one installed here.
+    pub fn ffmpeg_outdated(&self) -> Result<bool, String> {
+        if !self.has_converter() {
+            return Ok(false);
+        }
+        let sums = fetch_text(&format!("{FFMPEG_RELEASE}/checksums.sha256"))?;
+        let latest = checksum(&sums, FFMPEG_ZIP)?;
+        Ok(fs::read_to_string(self.ffmpeg_marker()).map(|s| s.trim() != latest).unwrap_or(true))
+    }
+
+    /// Downloads FFmpeg (checked against its published checksum) and swaps it in for any older copy.
+    pub fn install_ffmpeg(&self, progress: &dyn Fn(&str, u32)) -> Result<(), String> {
+        fs::create_dir_all(&self.dir).map_err(text)?;
+        let sums = fetch_text(&format!("{FFMPEG_RELEASE}/checksums.sha256"))?;
+        let hash = checksum(&sums, FFMPEG_ZIP)?;
+        let zip = self.dir.join("ffmpeg.zip");
+        fetch(&format!("{FFMPEG_RELEASE}/{FFMPEG_ZIP}"), &zip, &hash, &|p| progress("FFmpeg", p))?;
+        // Unpack beside the old copy first so a failed update never leaves the app without FFmpeg.
+        let fresh = self.dir.join("ffmpeg.new");
+        fs::remove_dir_all(&fresh).ok();
+        // The programs and their libraries all sit in the zip's bin folder.
+        let unpacked = unzip(&zip, &fresh, |name| name.split_once("/bin/").map(|(_, file)| file.to_string()));
+        fs::remove_file(&zip).ok();
+        unpacked?;
+        fs::write(fresh.join(".sha256"), &hash).map_err(text)?;
+        let current = self.dir.join("ffmpeg");
+        let old = self.dir.join("ffmpeg.old");
+        fs::remove_dir_all(&old).ok();
+        if current.exists() {
+            fs::rename(&current, &old)
+                .map_err(|_| "FFmpeg is in use. Wait for downloads and conversions to finish, then try again.".to_string())?;
+        }
+        if let Err(e) = fs::rename(&fresh, &current) {
+            fs::rename(&old, &current).ok();
+            return Err(text(e));
+        }
+        fs::remove_dir_all(&old).ok();
         Ok(())
     }
 

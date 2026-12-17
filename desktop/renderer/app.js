@@ -605,7 +605,7 @@ function settings() {
         }
       })),
     el('h4', { textContent: 'Downloader' }),
-    check('Update yt-dlp automatically', 'autoUpdate'),
+    check('Update yt-dlp and FFmpeg automatically', 'autoUpdate'),
     el('small', { textContent: 'When this is off, Sonora asks before updating. It looks once a day, and only after you have set up downloads.' }),
 
     el('h4', { textContent: 'About' }),

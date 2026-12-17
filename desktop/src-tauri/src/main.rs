@@ -253,6 +253,17 @@ fn ytdlp_check(app: Shared) -> Result<Option<String>, String> {
     Ok((app.tools.version().as_deref() != Some(latest.as_str())).then_some(latest))
 }
 
+/// True when a newer FFmpeg build is available.
+#[tauri::command(async)]
+fn ffmpeg_check(app: Shared) -> Result<bool, String> {
+    app.tools.ffmpeg_outdated()
+}
+
+#[tauri::command(async)]
+fn ffmpeg_update(handle: AppHandle, app: Shared) -> Result<(), String> {
+    app.tools.install_ffmpeg(&report_setup(&handle))
+}
+
 #[tauri::command(async)]
 fn ytdlp_update(handle: AppHandle, app: Shared) -> Result<(), String> {
     app.tools.update(&report_setup(&handle))
@@ -456,7 +467,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             load, save, scan, add_paths, ready, pick_folder, pick_files, show_in_folder, open_link, export_backup, import_backup,
             lyrics_load, lyrics_search, lyrics_save, lyrics_import, lyrics_remove, tools_status, tools_install, ytdlp_check,
-            ytdlp_update, convert, download, download_cancel, playing, quit
+            ytdlp_update, ffmpeg_check, ffmpeg_update, convert, download, download_cancel, playing, quit
         ])
         .run(tauri::generate_context!())
         .expect("Sonora couldn't start");

@@ -12,10 +12,10 @@ android {
         applicationId = "com.sonora.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.14.1"
+        versionCode = 21
+        versionName = "0.15.0"
 
-        // FFmpeg natives are bundled for 64-bit ARM phones only (keeps the APK smaller).
+        // Native libraries are bundled for 64-bit ARM phones only (keeps the APK smaller).
         ndk {
             abiFilters += "arm64-v8a"
         }
@@ -39,10 +39,6 @@ android {
             // Some phones (Realme/ColorOS) fail to install with "Failed to extract native libraries"
             // when the libraries are loaded straight from the APK.
             useLegacyPackaging = true
-            // JavaCPP also ships the `ffmpeg`/`ffprobe` command-line executables. We only use the
-            // JNI libraries, and these compressed non-.so files inside lib/ make some phones
-            // (e.g. Realme/ColorOS) reject the APK with "Failed to extract native libraries".
-            excludes += setOf("**/ffmpeg", "**/ffprobe")
         }
         resources {
             excludes += setOf(
@@ -83,13 +79,7 @@ dependencies {
     implementation("androidx.media3:media3-session:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("com.google.guava:guava:33.3.1-android")
-    // MP3 conversion (FFmpeg with the LAME encoder, via JavaCV)
-    implementation("org.bytedeco:javacv:1.5.11")
-    implementation("org.bytedeco:javacpp:1.5.11")
-    implementation("org.bytedeco:javacpp:1.5.11:android-arm64")
-    implementation("org.bytedeco:ffmpeg:7.1-1.5.11")
-    implementation("org.bytedeco:ffmpeg:7.1-1.5.11:android-arm64")
-    // Link downloader: yt-dlp with its own Python and FFmpeg (GPL-3.0).
+    // Link downloader: yt-dlp with its own Python and FFmpeg (GPL-3.0). The same FFmpeg also converts to MP3.
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
     debugImplementation("androidx.compose.ui:ui-tooling")

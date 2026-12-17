@@ -40,19 +40,23 @@ async function ensureTools(downloader) {
   });
 }
 
-async function updateYtdlp() {
-  toast('Updating yt-dlp…');
-  try {
-    await window.sonora.ytdlpUpdate();
-    toast('yt-dlp is up to date');
-  } catch (error) {
-    toast(String(error));
+async function updateTools(items) {
+  toast(`Updating ${items.map((i) => i.name).join(' and ')}…`);
+  for (const item of items) {
+    try {
+      await item.run();
+    } catch (error) {
+      toast(`${item.name}: ${error}`);
+      refreshVersion();
+      return;
+    }
   }
+  toast(`${items.map((i) => i.name).join(' and ')} up to date`);
   refreshVersion();
 }
 
 /**
- * Looks for a newer yt-dlp: updates it if the user chose that, otherwise asks.
+ * Looks for newer yt-dlp and FFmpeg: updates them if the user chose that, otherwise asks.
  * Finishes once any question has been answered, so a download can wait for it.
  */
 async function checkForUpdate(asked = false) {
@@ -60,21 +64,30 @@ async function checkForUpdate(asked = false) {
   if (!asked && data.lastUpdateCheck === today) return;
   const status = await window.sonora.toolsStatus();
   if (!status.downloader) return;
-  let latest;
-  try { latest = await window.sonora.ytdlpCheck(); } catch { if (asked) toast("Couldn't check. Are you online?"); return; }
+  const items = [];
+  let failed = false;
+  try {
+    const latest = await window.sonora.ytdlpCheck();
+    if (latest) items.push({ name: `yt-dlp ${latest}`, run: () => window.sonora.ytdlpUpdate() });
+  } catch { failed = true; }
+  try {
+    if (await window.sonora.ffmpegCheck()) items.push({ name: 'FFmpeg', run: () => window.sonora.ffmpegUpdate() });
+  } catch { failed = true; }
+  if (failed && !items.length) { if (asked) toast("Couldn't check. Are you online?"); return; }
   data.lastUpdateCheck = today;
   save();
-  if (!latest) { if (asked) toast('yt-dlp is already the newest version'); return; }
-  if (data.settings.autoUpdate) return updateYtdlp();
+  if (!items.length) { if (asked) toast('yt-dlp and FFmpeg are already the newest versions'); return; }
+  if (data.settings.autoUpdate) return updateTools(items);
   const dialog = $('dialog');
-  if (dialog.open) return toast(`yt-dlp ${latest} is available (Download tab)`);
+  const names = items.map((i) => i.name).join(' and ');
+  if (dialog.open) return toast(`${names} can be updated (Download tab)`);
   await new Promise((resolve) => {
     let updating = false;
     dialog.addEventListener('close', () => { if (!updating) resolve(); }, { once: true });
-    showDialog('Update yt-dlp?',
-      el('p', { textContent: `Version ${latest} is available. Updating keeps downloads working when sites change. Sonora itself isn't changed.` }),
+    showDialog('Update downloader tools?',
+      el('p', { textContent: `${names} can be updated. Updating keeps downloads and conversion working when sites change. Sonora itself isn't changed.` }),
       el('div', { className: 'actions' }, button('Not now', closeDialog),
-        button('Update', () => { updating = true; closeDialog(); updateYtdlp().then(resolve); }, { className: 'primary' })));
+        button('Update', () => { updating = true; closeDialog(); updateTools(items).then(resolve); }, { className: 'primary' })));
   });
 }
 
@@ -165,7 +178,7 @@ function downloadPanel() {
     el('label', {}, playlist, el('span', { textContent: ' Get the whole playlist' })),
     el('p', { className: 'sub', textContent: 'Audio goes to Music\\Sonora and video to Videos\\Sonora. Only download what you are allowed to save.' }),
     el('div', { className: 'jobs' }),
-    el('div', { className: 'form' }, el('span', { className: 'sub version' }), button('Check for yt-dlp update', () => checkForUpdate(true))));
+    el('div', { className: 'form' }, el('span', { className: 'sub version' }), button('Check for updates', () => checkForUpdate(true))));
   setTimeout(refreshVersion);
   return panel;
 }

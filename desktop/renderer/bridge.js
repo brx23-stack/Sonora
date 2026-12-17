@@ -48,6 +48,8 @@
     toolsInstall: (downloader) => invoke('tools_install', { downloader }),
     ytdlpCheck: () => invoke('ytdlp_check'),
     ytdlpUpdate: () => invoke('ytdlp_update'),
+    ffmpegCheck: () => invoke('ffmpeg_check'),
+    ffmpegUpdate: () => invoke('ffmpeg_update'),
     convert: (path, bitrate) => invoke('convert', { path, bitrate }),
     download: (request) => invoke('download', request),
     cancelDownload: (id) => invoke('download_cancel', { id }),

@@ -29,6 +29,11 @@ An Android-first, offline-capable local music player starter project. The projec
 - Unplayable or missing files are skipped instead of stalling playback
 - **Album artwork** in the list and now-playing bar (Android 10+) and in the notification
 
+## New in 0.15.0
+
+- Android: one FFmpeg now does both downloading and MP3 conversion, so the app is much smaller.
+- Windows: FFmpeg can update itself like yt-dlp (asks first, or automatically if "Update yt-dlp and FFmpeg automatically" is on).
+
 ## New in 0.11.0
 - **Resume**: the queue, song, position, shuffle, repeat and speed come back after the app is closed
 - **Albums, Artists, Folders** and **Most played** tabs
