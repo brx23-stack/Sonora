@@ -8,6 +8,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.media.MediaMetadataRetriever
 import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.YoutubeDL
 import java.io.File
 
 /**
@@ -57,10 +58,13 @@ object Mp3Converter {
      */
     private fun transcode(context: Context, input: File, output: File, bitrateKbps: Int, onProgress: (Float) -> Unit) {
         val app = context.applicationContext
-        // Unpacks FFmpeg's helper libraries on first use.
+        // Unpacks the helper libraries FFmpeg needs (some, like libexpat, live in the Python package).
+        YoutubeDL.getInstance().init(app)
         FFmpeg.getInstance().init(app)
         val program = File(app.applicationInfo.nativeLibraryDir, "libffmpeg.so")
-        val libraries = File(app.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
+        val packages = File(app.noBackupFilesDir, "youtubedl-android/packages")
+        // Same search path the downloader gives its own FFmpeg.
+        val libraries = listOf("python", "ffmpeg", "aria2c").joinToString(":") { File(packages, "$it/usr/lib").absolutePath }
         check(program.isFile) { "The converter is missing from this build" }
 
         val rate = if (bitrateKbps in setOf(128, 192, 256, 320)) bitrateKbps else 192
@@ -69,7 +73,7 @@ object Mp3Converter {
             "-i", input.absolutePath, "-vn", "-map_metadata", "0",
             "-codec:a", "libmp3lame", "-b:a", "${rate}k", output.absolutePath
         )
-        builder.environment()["LD_LIBRARY_PATH"] = libraries.absolutePath
+        builder.environment()["LD_LIBRARY_PATH"] = libraries
         val process = builder.start()
         process.outputStream.close()
 
