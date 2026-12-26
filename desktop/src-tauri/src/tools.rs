@@ -22,7 +22,7 @@ fn exe(name: &str) -> String {
 }
 
 /// A command that never flashes a console window.
-fn command(program: &Path) -> Command {
+pub(crate) fn command(program: &Path) -> Command {
     #[allow(unused_mut)]
     let mut c = Command::new(program);
     #[cfg(windows)]
@@ -154,9 +154,9 @@ impl Tools {
     }
 }
 
-fn text<E: std::fmt::Display>(e: E) -> String { e.to_string() }
+pub(crate) fn text<E: std::fmt::Display>(e: E) -> String { e.to_string() }
 
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(20)).timeout_read(Duration::from_secs(60))
         .user_agent("Sonora desktop music player").build()
 }

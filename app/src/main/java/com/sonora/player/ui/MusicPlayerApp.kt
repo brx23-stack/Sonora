@@ -160,6 +160,7 @@ private enum class Section(val label: String) {
     ARTISTS("Artists"),
     FOLDERS("Folders"),
     PLAYLISTS("Playlists"),
+    SEARCH("Search"),
     DOWNLOAD("Download"),
     CONVERT("Convert")
 }
@@ -476,7 +477,7 @@ fun MusicPlayerApp(
                 }
                 ?: emptyList()
             Section.CONVERT -> songs.filter { it.format != "MP3" }
-            Section.DOWNLOAD -> emptyList()
+            Section.SEARCH, Section.DOWNLOAD -> emptyList()
         }
         // Inside a group that was found by its name, show all of its songs.
         val groupNameMatches = currentGroup?.name?.contains(query, ignoreCase = true) == true
@@ -626,6 +627,8 @@ fun MusicPlayerApp(
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
+                    section == Section.SEARCH -> OnlineScreen(onPlay = { connection.playExternal(it) })
+
                     section == Section.DOWNLOAD -> DownloadScreen(
                         link = downloadLink,
                         onLinkChange = { downloadLink = it }

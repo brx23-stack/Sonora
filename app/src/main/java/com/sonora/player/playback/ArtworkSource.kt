@@ -18,6 +18,8 @@ import android.util.Size
  */
 internal object ArtworkSource {
     fun load(context: Context, songUri: Uri, px: Int): Bitmap? {
+        // A song streamed from the internet has no local file to read a cover from.
+        if (songUri.scheme == "http" || songUri.scheme == "https") return null
         if (Build.VERSION.SDK_INT >= 29 && songUri.authority == MediaStore.AUTHORITY) {
             try {
                 return context.contentResolver.loadThumbnail(songUri, Size(px, px), null)

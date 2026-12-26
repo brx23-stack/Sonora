@@ -29,6 +29,10 @@ An Android-first, offline-capable local music player starter project. The projec
 - Unplayable or missing files are skipped instead of stalling playback
 - **Album artwork** in the list and now-playing bar (Android 10+) and in the notification
 
+## New in 0.16.0
+
+- A Search tab on Android and Windows: search for a song online, play it straight away, or press Save to keep it. It uses yt-dlp, so downloads must be set up first. Only save what you are allowed to keep.
+
 ## New in 0.15.0
 
 - Android: one FFmpeg now does both downloading and MP3 conversion, so the app is much smaller.

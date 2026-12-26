@@ -103,7 +103,7 @@ object LinkDownloader {
     val busy get() = updating || jobs.any { it.active }
 
     @Synchronized
-    private fun prepare(context: Context) {
+    internal fun prepare(context: Context) {
         if (ready) return
         YoutubeDL.getInstance().init(context)
         FFmpeg.getInstance().init(context)

@@ -50,6 +50,8 @@
     ytdlpUpdate: () => invoke('ytdlp_update'),
     ffmpegCheck: () => invoke('ffmpeg_check'),
     ffmpegUpdate: () => invoke('ffmpeg_update'),
+    onlineSearch: (query) => invoke('online_search', { query }),
+    onlineStream: (id) => invoke('online_stream', { id }),
     convert: (path, bitrate) => invoke('convert', { path, bitrate }),
     download: (request) => invoke('download', request),
     cancelDownload: (id) => invoke('download_cancel', { id }),

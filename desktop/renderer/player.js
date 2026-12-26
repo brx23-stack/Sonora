@@ -105,7 +105,7 @@ class Player {
   load(deck, path, at = 0) {
     deck.path = path;
     deck.replay.gain.value = this.volumeFor(path);
-    deck.audio.src = '/media?p=' + encodeURIComponent(path);
+    deck.audio.src = (path.startsWith('online:') ? '/stream?p=' + encodeURIComponent(path.slice(7)) : '/media?p=' + encodeURIComponent(path));
     deck.audio.playbackRate = this.settings.speed;
     if (at > 0) deck.audio.currentTime = at;
   }

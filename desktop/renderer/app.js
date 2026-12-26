@@ -10,7 +10,7 @@ const button = (text, onclick, props = {}) => el('button', { textContent: text, 
 const NO_COVER = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#1db954" d="M12 5v8a3 3 0 1 0 1 2V8h3V5z"/></svg>');
 const mediaUrl = (path) => '/art?p=' + encodeURIComponent(path);
 
-const TABS = [['all', 'All'], ['favourites', 'Favourites'], ['recent', 'Recent'], ['most', 'Most played'], ['albums', 'Albums'], ['artists', 'Artists'], ['folders', 'Folders'], ['playlists', 'Playlists'], ['download', 'Download'], ['convert', 'Convert']];
+const TABS = [['all', 'All'], ['favourites', 'Favourites'], ['recent', 'Recent'], ['most', 'Most played'], ['albums', 'Albums'], ['artists', 'Artists'], ['folders', 'Folders'], ['playlists', 'Playlists'], ['online', 'Search'], ['download', 'Download'], ['convert', 'Convert']];
 const GROUPS = { albums: 'album', artists: 'artist', folders: 'folder' };
 const SORTS = { CUSTOM: 'Custom order', NAME: 'Name (A–Z)', DATE: 'Recently added' };
 const PRESETS = { Flat: [0, 0, 0, 0, 0], Rock: [5, 3, -1, 3, 5], Pop: [-1, 2, 4, 2, -1], Jazz: [4, 2, -2, 2, 5], Classical: [4, 3, 0, 3, 4], Vocal: [-3, 0, 4, 3, 0] };
@@ -358,6 +358,9 @@ function render() {
         return node;
       }) : [empty('No playlists yet. Create one, then add songs from the ⋮ menu.')];
     }
+  } else if (tab === 'online') {
+    title('Search online');
+    rows = [() => onlinePanel || buildOnline()];
   } else if (tab === 'download') {
     title('Download from a link');
     rows = [downloadPanel];
@@ -401,7 +404,7 @@ function updateSong() {
   }
   for (const node of document.querySelectorAll('#list .row')) node.classList.toggle('current', node.dataset.path === player.current);
   if (song) {
-    data.history = [song.path, ...data.history.filter((p) => p !== song.path)].slice(0, 50);
+    if (!isOnline(song.path)) data.history = [song.path, ...data.history.filter((p) => p !== song.path)].slice(0, 50);
     navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: song.artist, album: song.album });
     loadLyrics(song);
   }
@@ -448,7 +451,7 @@ function updateTime() {
   }
   if (player.playing) listened += Math.min(1, (now - lastTick) / 1000);
   lastTick = now;
-  if (!counted && duration && listened >= Math.min(30, duration / 2)) {
+  if (!counted && !isOnline(countedPath) && duration && listened >= Math.min(30, duration / 2)) {
     counted = true;
     data.playCounts[countedPath] = (data.playCounts[countedPath] || 0) + 1;
     save();

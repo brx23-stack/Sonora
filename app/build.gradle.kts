@@ -12,8 +12,8 @@ android {
         applicationId = "com.sonora.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "0.15.0"
+        versionCode = 22
+        versionName = "0.16.0"
 
         // Native libraries are bundled for 64-bit ARM phones only (keeps the APK smaller).
         ndk {

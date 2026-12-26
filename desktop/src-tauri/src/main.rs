@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod library;
+mod online;
 #[cfg(windows)]
 mod taskbar;
 mod tools;
@@ -35,6 +36,8 @@ struct App {
     ready: AtomicBool,
     jobs: tools::Jobs,
     tools: tools::Tools,
+    /// Song id -> where its audio is, for the songs that were opened from a search.
+    streams: Mutex<HashMap<String, String>>,
 }
 
 type Shared<'a> = State<'a, App>;
@@ -270,6 +273,22 @@ fn ytdlp_update(handle: AppHandle, app: Shared) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
+fn online_search(app: Shared, query: String) -> Result<Vec<online::Hit>, String> {
+    if !app.tools.has_downloader() {
+        return Err("Set up downloads first".into());
+    }
+    online::search(&app.tools, &query)
+}
+
+/// Looks up a song's audio and makes it playable at /stream?p=<id>.
+#[tauri::command(async)]
+fn online_stream(app: Shared, id: String) -> Result<(), String> {
+    let address = online::stream_address(&app.tools, &id)?;
+    app.streams.lock().unwrap().insert(id, address);
+    Ok(())
+}
+
+#[tauri::command(async)]
 fn convert(app: Shared, path: String, bitrate: u32) -> Option<Value> {
     if !app.is_known(&path) || !app.tools.has_converter() {
         return None;
@@ -369,10 +388,21 @@ fn serve(app: &App, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
         "/styles.css" => page("text/css", include_bytes!("../../renderer/styles.css")),
         "/logic.js" => page("text/javascript", include_bytes!("../../renderer/logic.js")),
         "/bridge.js" => page("text/javascript", include_bytes!("../../renderer/bridge.js")),
+        "/online.js" => page("text/javascript", include_bytes!("../../renderer/online.js")),
         "/downloads.js" => page("text/javascript", include_bytes!("../../renderer/downloads.js")),
         "/player.js" => page("text/javascript", include_bytes!("../../renderer/player.js")),
         "/app.js" => page("text/javascript", include_bytes!("../../renderer/app.js")),
         "/eightd-worklet.js" => page("text/javascript", include_bytes!("../../renderer/eightd-worklet.js")),
+        "/stream" => {
+            let url = parameter(request).and_then(|id| app.streams.lock().unwrap().get(&id).cloned());
+            let Some(url) = url else { return reply(403, "text/plain", b"Not allowed".to_vec()) };
+            let range = request.headers().get("range").and_then(|v| v.to_str().ok());
+            match online::fetch_part(&url, range) {
+                Some(part) => Response::builder().status(206).header("Content-Type", part.kind)
+                    .header("Accept-Ranges", "bytes").header("Content-Range", part.range).body(part.body).unwrap(),
+                None => not_found(),
+            }
+        }
         route @ ("/media" | "/art") => {
             let Some(path) = parameter(request).filter(|p| app.is_known(p)) else {
                 return reply(403, "text/plain", b"Not allowed".to_vec());
@@ -437,6 +467,7 @@ fn main() {
                 ready: AtomicBool::new(false),
                 jobs: tools::Jobs::default(),
                 tools: tools::Tools { dir: tools_dir },
+                streams: Mutex::new(HashMap::new()),
             });
             WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol("sonora://localhost/index.html".parse()?))
                 .title("Sonora")
@@ -467,7 +498,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             load, save, scan, add_paths, ready, pick_folder, pick_files, show_in_folder, open_link, export_backup, import_backup,
             lyrics_load, lyrics_search, lyrics_save, lyrics_import, lyrics_remove, tools_status, tools_install, ytdlp_check,
-            ytdlp_update, ffmpeg_check, ffmpeg_update, convert, download, download_cancel, playing, quit
+            ytdlp_update, ffmpeg_check, ffmpeg_update, online_search, online_stream, convert, download, download_cancel, playing, quit
         ])
         .run(tauri::generate_context!())
         .expect("Sonora couldn't start");
